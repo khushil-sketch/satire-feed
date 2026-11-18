@@ -132,6 +132,7 @@ Explored, not committed to:
 - **API** — a defined way for one program to ask another for data, instead of scraping its web pages.
 - **App Review (Meta/TikTok)** — manual approval required before API access beyond your own test account; often 2–4+ weeks, sometimes restricted to certain applicant types.
 - **Candidate key** — a column (or set) whose values uniquely identify a row. A table can have several; one is chosen as the primary key, the others are declared `UNIQUE`. `url` is a candidate key for `posts`.
+- **CHECK constraint** — a rule each row must satisfy, e.g. `CHECK (type IN ('text','video','image'))`. A violating INSERT fails with an error. Column-level if it involves one column; table-level (written after the columns, optionally named with `CONSTRAINT name`) if it involves several. "If A then B" is written `NOT A OR B`.
 - **Connection pooler** — a middleman server that shares a few real database connections among many clients. Supabase's *Session pooler* also works on IPv4 networks, unlike its direct connection.
 - **cron job** — a task scheduled to run automatically at set times (e.g. ingestion every few hours).
 - **Environment variable** — a named setting held in a terminal/process's memory and inherited by every program started from it. `.env` files are one way to load them; a terminal can also already hold one, and `load_dotenv()` won't overwrite it by default.
@@ -139,6 +140,7 @@ Explored, not committed to:
 - **Glob pattern** — wildcard syntax for matching file names (`*`, `?`, `[abc]`). Used by `.gitignore`. Escape special characters with `\` to mean them literally.
 - **Idempotent** — running an operation once or many times leaves the same result. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
 - **Index** — a sorted lookup structure the database keeps so it can find rows fast. `UNIQUE` and `PRIMARY KEY` create one automatically.
+- **NULL** — SQL's marker for "no value / unknown". Not the same as `""` or `0`. Comparisons with NULL are never true (`NULL = NULL` isn't true), so `UNIQUE` allows many NULLs; test for it with `IS NULL`, not `= NULL`. psycopg converts Python `None` to NULL.
 - **Normalization (data)** — converting differently-shaped input into one consistent shape. (Not the same as *database* normalization in CSC343.)
 - **ORM** — Object-Relational Mapper (e.g. SQLAlchemy): Python classes stand in for tables, and the library writes the SQL.
 - **Primary key** — the column chosen as each row's official identifier. Must be unique, never NULL, and should never change.

@@ -6,8 +6,8 @@ History and rejected options → [NOTES.md](NOTES.md). Mistakes and what they ta
 ## Status
 
 - **Done:** RSS + YouTube ingestion (fetch → normalize → JSON). Database Phase A (design decisions A1–A6) and Phase B (Supabase connected from Python).
-- **Next:** Database Phase C — write `schema.sql` (`CREATE TABLE posts`) and run it in Supabase.
-- **Open questions:** keep Supabase region Ireland or recreate in Canada (cheap only while the DB is empty) · do feed URLs carry tracking params (affects A5) · regenerate `normalized_youtube_output.json` with 30 videos if not done yet.
+- **Next:** Database Phase C — `schema.sql` is written; run it in Supabase's SQL editor.
+- **Open questions:** do feed URLs carry tracking params (affects A5) · regenerate `normalized_youtube_output.json` with 30 videos if not done yet.
 
 ## Contents
 1. [What the project is](#1-what-the-project-is)
@@ -151,14 +151,16 @@ reshuffle step    read all rows, interleave, UPDATE feed_position
 - **Known rough edge:** a reshuffle while someone is scrolling can cause skips/repeats for them. Tolerable; revisit if seen.
 - **Pagination:** `ORDER BY feed_position LIMIT 20 OFFSET (page-1)*20`. Fine at this scale. Cursor pagination would change the API contract and React, so only if needed.
 
-### Planned columns (Phase C)
+### Columns (`schema.sql` is the source of truth)
+
+**NOT NULL:** `id`, `type`, `source_type`, `source`, `fetched_at` — values our own code always sets. **Everything else is nullable** — one table holds every post type (A1), so a column is only NOT NULL if *all* types have it. Missing values are stored as NULL, never `""` (see LESSONS).
 | Column | Notes |
 |---|---|
 | `id` | `BIGSERIAL PRIMARY KEY` (A4) |
 | `type` | Content kind: `text` / `video` / `image` — picks the React card |
 | `source_type` | Provenance: `rss` / `youtube` / `llm` — attribution + mixing. Separate from `type` because LLM generation will produce both text and images. |
 | `source` | e.g. `hard_times`, channel name |
-| `title` | |
+| `title` | Nullable — images can have no caption. **Text posts must have one** (`CHECK (type <> 'text' OR title IS NOT NULL)`). React needs a no-title card. |
 | `url` | `UNIQUE` (A5). NULL for generated posts |
 | `author` | |
 | `body` | NULL for Reductress, videos, images |
@@ -168,7 +170,7 @@ reshuffle step    read all rows, interleave, UPDATE feed_position
 | `video_id`, `channel_id`, `view_count`, `like_count`, `comment_count` | YouTube only |
 
 ### Supabase setup (Phase B — done 2026-11-15)
-- Project `satire-feed`, region **`eu-west-1` (Ireland)** — see open question in Status.
+- Project `satire-feed`, region **`eu-west-1` (Ireland)** — kept deliberately (decided 2026-11-18); ~80–100 ms extra per query from Toronto, acceptable for now.
 - Connection: **Connect → Direct → Session pooler**. Host `*.pooler.supabase.com`, port `5432`. Stored in `.env` as `DATABASE_URL` (gitignored).
 - Password: letters + digits only (symbols break the URL). Can't be viewed later, only reset: Project Settings → Database.
 - Free tier pauses inactive projects — restore from the dashboard; nothing is lost.
@@ -177,16 +179,18 @@ reshuffle step    read all rows, interleave, UPDATE feed_position
 
 ### Remaining build phases
 **C — Schema:** write `CREATE TABLE posts` in **`schema.sql`** in the repo (version-controlled, rebuildable), run it in Supabase's SQL editor.
-**D — Insert path:** Python script reads each normalized JSON and inserts with `ON CONFLICT (url) DO NOTHING`; sets `fetched_at`.
+**D — Insert path:** Python script reads each normalized JSON and inserts with `ON CONFLICT (url) DO NOTHING`. `fetched_at` is filled by the DB default — don't send it. Things the script must handle:
+- **Convert empty values (`""`) to `None`** before inserting, so they're stored as NULL (LESSONS: `""` vs NULL). Without this, `""` titles also slip past the title CHECK.
+- **`ON CONFLICT` only covers UNIQUE conflicts.** A `CHECK` violation (e.g. a text post with no title) is an **error** that aborts the rest of the transaction. Decide: filter bad rows in Python first (DB check = safety net), or catch errors per row and log them.
 **E — Verify:** row count matches item count · **run the insert twice, count must not change** (tests A5) · `published_at` came back as a timestamp, not a string.
 
 ## 7. TODO
 
 **Now**
-- [ ] Phase C — `schema.sql`
+- [x] Phase C — write `schema.sql` (2026-11-18)
+- [ ] Phase C — run it in Supabase
 - [ ] Phase D — insert script
 - [ ] Phase E — verify
-- [ ] Decide: keep Ireland region or recreate in Canada
 - [ ] Check feed URLs for tracking params (`?utm_...`)
 - [ ] Fix `.env` line 2 parse warning
 - [ ] Regenerate `normalized_youtube_output.json` (30 videos)

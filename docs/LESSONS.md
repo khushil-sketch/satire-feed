@@ -33,6 +33,7 @@ Fix · Rule for next time · Concept
 | [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes |
 | [Git](#git) | `.gitignore`: quotes and `[ ]` · `.gitignore` doesn't untrack committed files |
 | [Data & sources](#data--sources) | Guessing feed URLs · "Three tiers" of content depth · ClickHole cruder than its headlines · Stale cache of normalized output · "Raw feed output can't be saved as JSON" |
+| [Database](#database) | ★ `""` vs NULL under a UNIQUE constraint |
 | [Design decisions](#design-decisions) | ★ Sorting the feed by `published_at` · ★ Tag-based political filter · Content-policy rule too broad · YouTube share too low for the mixing rule |
 
 ---
@@ -255,6 +256,34 @@ git push
 **Consequence** — "store raw, normalize later" became possible, and it's what the two-stage pipeline does.
 
 **Rule for next time** — check "can't be done" claims with a 2-line test before designing around them. The real reason to normalize is **downstream simplicity** (every later stage sees one shape), not serialization.
+
+---
+
+## Database
+
+### ★ `""` vs NULL under a UNIQUE constraint
+`Gotcha · Database / schema · 2026-11-18` · criteria 1, 4 — *caught in review before it happened*
+
+**Symptom (would have been)** — no error at all. Some posts would just never appear in the database, and the row count would come up short with nothing in the output explaining why.
+
+**What is actually wrong** — both normalize functions default missing values to an empty string, e.g. `entry.get("link", "")`. In SQL, `""` and `NULL` are **different things**:
+- `NULL` means "no value". Under `UNIQUE (url)`, any number of NULLs are allowed, because Postgres never treats two NULLs as equal.
+- `""` is a real value — a string that happens to be empty. Under `UNIQUE (url)`, the **second** post with `url = ""` is a duplicate of the first.
+
+Combined with `ON CONFLICT (url) DO NOTHING` (A5), that duplicate isn't rejected with an error — it's **silently skipped**. Any two posts with no link: one vanishes.
+
+**Why it's misleading** — in Python, `""` and `None` both feel like "nothing", and `"" or None` style code treats them alike. The difference only matters once the value reaches the database, and `DO NOTHING` hides the consequence. The same mix-up affects `body`: Reductress items would store `""` instead of NULL, so "has no body" would need two checks (`body IS NULL OR body = ''`) instead of one.
+
+**How we found it** — reviewing the normalize functions against the planned `UNIQUE (url)` constraint while writing the schema.
+
+**Fix** — in Phase D (or the normalize step), convert missing values to `None` in Python. psycopg sends `None` as SQL `NULL`.
+
+**Rule for next time**
+- **Pick one representation of "missing" and use NULL in the database.** Don't let `""` stand in for "no value".
+- Whenever a column is `UNIQUE`, ask: *what value does a row get when this field is missing — and could two rows get the same one?*
+- `ON CONFLICT DO NOTHING` makes data loss silent. After inserting, compare the row count to the item count (Phase E).
+
+**Concept** — NULL in SQL (three-valued logic: `NULL = NULL` is not true). See glossary.
 
 ---
 
