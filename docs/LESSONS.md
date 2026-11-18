@@ -1,0 +1,315 @@
+# Satire Feed — Lessons
+
+Mistakes, wrong assumptions and traps, written up in depth so they can be reused. Current decisions live in [REFERENCE.md](REFERENCE.md); concepts are defined in the glossary in [NOTES.md](NOTES.md#glossary).
+
+**★ = sneaky or costly.** Read those first.
+
+## What gets an entry
+
+A mistake qualifies if it meets **at least one** of these:
+1. **Misleading error** — the message pointed away from the real cause.
+2. **Will recur** — comes from a tool or habit we keep using.
+3. **Changed a decision** — we built or planned X, and evidence showed Y.
+4. **Teaches a concept** we'll need again.
+5. **Took long to debug** — several follow-up questions to understand it, or several failed fixes before the right one.
+
+Skipped: one-off slips that the error message already explained (typos, unsaved files, wrong button).
+
+**Process:** when something qualifies, Claude says so in one line and the user decides yes/no. (Also recorded in `CLAUDE.md` so it survives deleted chat history.)
+
+**Note on older entries:** chat history before 2026-11-14 was deleted, so entries dated before then are reconstructed from the old build log. Their "How we found it" sections are thinner.
+
+## Entry format
+```
+### ★ Title                                   [Type · Area · date]
+Symptom · What was actually wrong · Why it was misleading · How we found it ·
+Fix · Rule for next time · Concept
+```
+**Types:** *Gotcha* (a tool/environment trap) · *Reversed decision* (evidence overturned a plan) · *Wrong assumption* (a belief that turned out false).
+
+## Index
+| Area | Entries |
+|---|---|
+| [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes |
+| [Git](#git) | `.gitignore`: quotes and `[ ]` · `.gitignore` doesn't untrack committed files |
+| [Data & sources](#data--sources) | Guessing feed URLs · "Three tiers" of content depth · ClickHole cruder than its headlines · Stale cache of normalized output · "Raw feed output can't be saved as JSON" |
+| [Design decisions](#design-decisions) | ★ Sorting the feed by `published_at` · ★ Tag-based political filter · Content-policy rule too broad · YouTube share too low for the mixing rule |
+
+---
+
+## Environment & tooling
+
+### ★ Terminal kept a stale `DATABASE_URL`
+`Gotcha · Environment · 2026-11-15` · criteria 1, 2, 4, 5
+
+**Symptom** — `helloworld.py` failed with:
+```
+FATAL: password authentication failed for user "postgres"
+```
+It kept failing after the `.env` line had been fixed (see "`[ ]` left around the Supabase password" below). Alongside it, a warning: `python-dotenv could not parse statement starting at line 2`.
+
+**What was actually wrong** — the script wasn't using the `.env` file at all. It was using an **old copy of `DATABASE_URL` stored in the terminal**:
+1. When the VS Code terminal opened, VS Code read `.env` and copied its variables into the terminal's environment. At that moment the password still had `[ ]` around it.
+2. Editing `.env` afterwards does **not** update a terminal that's already open — it keeps its copy.
+3. `load_dotenv()` by default **does not overwrite a variable that already exists**. It saw `DATABASE_URL` already set and silently skipped the corrected one.
+
+**Why it was misleading** — everything pointed at the password. The password was correct, `.env` looked correct, and the code was correct. The real cause was a *third* place a setting can come from, which nothing on screen mentioned.
+
+**How we found it** — ruled out the code first ("password authentication failed" means the script *reached* Supabase, so connecting worked). That left the value being sent. Opening a **fresh terminal** fixed it immediately, which confirmed the stale copy.
+
+**Fix** — close the terminal (trash-can icon, not `clear`) and open a new one. Alternative: `load_dotenv(override=True)`, which makes the file win.
+
+**Related trap — the line 2 parse warning.** python-dotenv **skips** any line it can't parse instead of failing. If that line is `DATABASE_URL`, the script only works because VS Code injected the variable — it would fail in a plain PowerShell window, a cron job or a server. Treat that warning as an error.
+
+**Rule for next time**
+- After editing `.env`, **open a fresh terminal** before re-running.
+- If a setting "obviously" changed but the program behaves as if it didn't, ask: *where else could this value be coming from?*
+- Check whether the terminal already holds a variable without printing it: `Test-Path env:DATABASE_URL`.
+
+**Concept** — environment variables; the precedence between the terminal's environment and `.env`. See glossary.
+
+---
+
+### ★ Chat history deleted after 30 days
+`Gotcha · Claude Code · 2026-11-14` · criteria 2, 5
+
+**Symptom** — on returning to the project after ~5 weeks, every previous Claude Code conversation for it was gone.
+
+**What was actually wrong** — Claude Code deletes conversation transcripts older than **30 days** by default (`cleanupPeriodDays`). The last session was 2026-10-07; a cleanup ran on 2026-11-14 one minute before the new session started.
+
+**Why it was misleading** — there was no warning and nothing to notice until the history was needed.
+
+**How we found it** — the project's transcript folder in `~/.claude/projects/` held only the current session, and `~/.claude/.last-cleanup` showed a cleanup timestamp from just before.
+
+**Fix** — set `"cleanupPeriodDays": 365` in `~/.claude/settings.json`. Lost transcripts can't be recovered.
+
+**Rule for next time** — **the docs in this repo are the memory, not the chat.** Decisions go in REFERENCE, mistakes in LESSONS, at the time they happen. The old build log is the only reason the project's history survived.
+
+**Concept** — keep important knowledge in version-controlled files, not in tools that may expire.
+
+---
+
+### `pip.exe` broken after moving the project folder
+`Gotcha · Python / venv · 2026-11-15` · criteria 1, 2
+
+**Symptom** — `pip install ...` failed with `The system cannot find the file specified.`
+
+**What was actually wrong** — the venv was created when the project lived at `...\University of Toronto\Building\build#1`. The folder later moved under `UofT one drive folder\`. `venv\Scripts\pip.exe` is a small launcher with the **old Python path baked in**, so it points at a location that no longer exists.
+
+**Why it was misleading** — the error doesn't say *which* file is missing. pip itself was installed and fine.
+
+**How we found it** — `venv\pyvenv.cfg` records the path the venv was created from, and it didn't match the current folder. `python -m pip --version` worked.
+
+**Fix** — run pip through Python: `.\venv\Scripts\python.exe -m pip install ...`. Permanent fix: delete `venv` and recreate it (`python -m venv venv`, then `python -m pip install -r requirements.txt`).
+
+**Rule for next time**
+- Always use `python -m pip`, never bare `pip`.
+- A venv is tied to its folder. **If you move a project, recreate the venv.**
+
+**Concept** — virtual environments. See glossary.
+
+---
+
+### `[ ]` left around the Supabase password
+`Gotcha · Supabase · 2026-11-15` · criterion 1
+
+**Symptom** — `password authentication failed for user "postgres"`, with a password believed to be correct.
+
+**What was actually wrong** — Supabase's connection string template shows `[YOUR-PASSWORD]`. The password was pasted in but the **square brackets were kept**, so Postgres received `[password]`.
+
+**Why it was misleading** — the password itself *was* right; the brackets look like part of the URL's syntax.
+
+**Fix** — remove the brackets: `...:yourpassword@aws-0-...`.
+
+**Rule for next time** — in any template, `[ ]`, `< >` and `{ }` around a placeholder are part of the placeholder: replace them too. And never paste the real string into chat to ask for help — describe its shape.
+
+---
+
+### Console shows `?` for curly quotes and dashes
+`Gotcha · Windows · 2026-10-01` · criteria 1, 2
+
+**Symptom** — printed headlines showed `?` in place of curly quotes and em dashes.
+
+**What was actually wrong** — the Windows console uses the cp1252 encoding by default and can't display those characters. **The data was fine** — only the display was wrong.
+
+**Why it was misleading** — it looks like data corruption.
+
+**Fix / Rule for next time** — don't judge text data by how it prints in the terminal; open the JSON file in VS Code. Always open files with `encoding="utf-8"` explicitly — *that's* what keeps stored data correct on Windows.
+
+**Concept** — text encoding (UTF-8 vs cp1252).
+
+---
+
+## Git
+
+### `.gitignore`: quotes and `[ ]` don't mean what they look like
+`Gotcha · Git · 2026-11-14` · criteria 1, 4
+
+**Symptom** — `"[AI GEN] fetch_rss.py"` was in `.gitignore` but the file wasn't ignored.
+
+**What was actually wrong** — two things:
+1. **Quotes are literal** in `.gitignore`. Git looked for a file whose name starts with `"`.
+2. **`[...]` is pattern syntax** meaning "any one of these characters". `[AI GEN]` matches a single character (A, I, space, G, E or N), not the text "[AI GEN]".
+
+**Why it was misleading** — it **fails silently**. Nothing errors; the file just isn't ignored. Quoting names with spaces is correct in PowerShell, so it looks right.
+
+**Fix** — no quotes; escape the brackets with backslashes:
+```
+\[AI GEN\]*
+```
+Spaces inside a name are fine as-is.
+
+**Rule for next time**
+- `.gitignore` uses **glob patterns**, not shell syntax. `*`, `?`, `[ ]` and `!` are special; escape them with `\` to mean the literal character.
+- Check that a rule works: `git check-ignore -v "<filename>"` prints the matching rule, or nothing.
+- Avoid spaces and brackets in filenames — they're legal but annoying everywhere.
+
+**Concept** — glob patterns.
+
+---
+
+### `.gitignore` doesn't untrack files already committed
+`Gotcha · Git · 2026-11-14` · criteria 2, 4
+
+**Symptom** — after adding the `[AI GEN]` files to `.gitignore`, Git still tracked them and they were still on GitHub.
+
+**What was actually wrong** — `.gitignore` only affects files Git **isn't already tracking**. Both files were in the first commit, which had already been pushed.
+
+**Fix**
+```powershell
+git rm --cached "[AI GEN] fetch_rss.py" "[AI GEN] fetch_youtube.py"
+git commit -m "Stop tracking AI-generated reference files"
+git push
+```
+`--cached` removes the files from Git only and keeps them on disk.
+
+**Rule for next time**
+- **Set up `.gitignore` before the first `git add .`**, and read `git status` before every commit.
+- Old versions stay in history after untracking. Harmless for reference code. **For a secret (e.g. `.env`) it's an emergency** — rotate the secret immediately, because removing it from history doesn't un-leak it.
+
+**Concept** — tracked vs untracked files; Git history is permanent.
+
+---
+
+## Data & sources
+
+### Guessing RSS feed URLs
+`Wrong assumption · RSS · 2026-09-23` · criteria 2, 3
+
+**Symptom** — adding `/feed/` to a site's URL failed on 4 of 5 sites tried. Several feeds listed in online directories were dead, redirected somewhere unrelated, or wrong.
+
+**What was actually wrong** — `/feed/` is only a WordPress convention. Sites put their feeds anywhere, and domains get sold (SportsPickle's feed now redirects to an unrelated game site).
+
+**Fix / Rule for next time** — find the feed from the homepage's `<link rel="alternate" type="application/rss+xml">` tag. Fetch and inspect every feed yourself; don't trust directory listings. Follow redirects, then check that what comes back is RSS from the expected publisher.
+
+---
+
+### "Three tiers" of content depth
+`Wrong assumption · RSS / schema · 2026-10-01` · criterion 3
+
+**What we thought** — feeds would come in three depths: full text, summary + link, title only. That would have meant three card layouts and possibly a separate summary column.
+
+**What was true** — after actually parsing the feeds (not eyeballing them), 4 of 5 sources give **full text** in `content[0].value`, and Reductress gives **title only on every item**. The middle tier doesn't exist among the chosen sources.
+
+**Consequence** — one nullable `body` column; two card layouts.
+
+**Rule for next time** — **measure the real data before designing around it.** Parse it with code; don't infer structure from a few samples viewed in a browser.
+
+---
+
+### ClickHole cruder than its headlines suggested
+`Wrong assumption · Content safety · 2026-10-01` · criterion 3
+
+**What we thought** — from sampling headlines, ClickHole looked like a clean, absurdist Tier-1 source.
+
+**What was true** — the first full parse showed explicit sexual references, sex-offender and pornography jokes, and body horror in the article bodies.
+
+**Consequence** — the content-safety filter, planned for YouTube only, must also cover RSS text. ClickHole stays only behind that filter (or gets dropped).
+
+**Rule for next time** — vet sources on **full article bodies**, not headlines. A public, unmoderated site inherits whatever its sources publish.
+
+---
+
+### Stale cache of normalized output
+`Gotcha · Pipeline · 2026-10-01` · criteria 1, 3
+
+**Symptom** — in the reference script (`[AI GEN] fetch_rss.py`), editing `normalize_entry` to add a field had **no visible effect**.
+
+**What was actually wrong** — the script cached the **normalized** output. On re-runs it loaded the old cached file and never ran the new normalization. You had to delete the cache and re-fetch all five feeds.
+
+**Why it was misleading** — no error; the change just silently didn't appear.
+
+**Fix** — the two-stage design in `fetch_rss.py`: cache the **raw** response (stage 1), always re-run normalization from it (stage 2). Schema changes now cost no HTTP requests.
+
+**Rule for next time** — cache the *expensive, stable* step (network fetch), never the *cheap, changing* step (your own processing).
+
+---
+
+### "Raw feed output can't be saved as JSON"
+`Wrong assumption · Pipeline · 2026-10-01` · criteria 3, 4
+
+**What we thought** — feedparser's raw output couldn't be stored as JSON, which was given as the reason to normalize immediately.
+
+**What was true** — it can. Its date fields (`struct_time`) are a subclass of `tuple`, so they serialize as arrays. The only exception is a malformed feed's `bozo_exception` key, which needs dropping or `json.dump(..., default=str)`.
+
+**Consequence** — "store raw, normalize later" became possible, and it's what the two-stage pipeline does.
+
+**Rule for next time** — check "can't be done" claims with a 2-line test before designing around them. The real reason to normalize is **downstream simplicity** (every later stage sees one shape), not serialization.
+
+---
+
+## Design decisions
+
+### ★ Sorting the feed by `published_at`
+`Reversed decision · Database / feed · 2026-10-07` · criteria 3, 4
+
+**What we planned** — sort the feed newest-first by `published_at` and drop the idea of a score. Simple, and Instagram-like.
+
+**What the data showed** — RSS articles are days old, but YouTube search returns videos that are 1–3 years old. Sorted chronologically, all 10 videos landed at positions 58–67: **the bottom of the feed, no mixing at all.**
+
+**Why it wasn't obvious** — "newest first" sounds neutral, but it silently assumes every source publishes on the same timescale.
+
+**Decision now** — a precomputed `feed_position`, assigned by a reshuffle step that allows at most 4 consecutive items from the same source type (REFERENCE §6). `published_at` is kept for display only.
+
+**Rule for next time** — when mixing sources, check each source's distribution (dates, counts, lengths) before choosing a sort key or ratio.
+
+---
+
+### ★ Tag-based political filter would have deleted good articles
+`Reversed decision · Content policy · 2026-10-07` · criteria 3, 5
+
+**What we planned** — two-pass filtering: a cheap first pass on RSS `<category>` tags, then an LLM classifier for whatever the tags didn't settle. Tags would also be stored (`categories` column).
+
+**What the data showed**
+- 89% of RSS tags and 95% of YouTube tags appear **exactly once** — freeform keywords, not categories.
+- The two sources share **1 tag out of 266**.
+- Some "tags" aren't categories at all: `'Vol 62: Issue 39'` (The Onion's print issue), `'htmain'` (an internal Hard Times marker).
+- **Decisive:** a tag filter would have flagged 17 of 57 RSS items, nearly all false positives — ClickHole tags *everything* `'News'`, so 13 compliant absurdist articles would have been wrongly deleted.
+
+**Decision now** — the LLM classifier does 100% of the filtering. `categories` isn't stored (A3); tags remain in the raw files if ever needed.
+
+**Rule for next time** — a cheap filter that's wrong is worse than no filter. **Measure a filter's false positives on real data before trusting it.**
+
+---
+
+### Content policy "no real names" was too broad
+`Reversed decision · Content policy · 2026-09-23` · criterion 3
+
+**What we wrote** — "No real names, no real events."
+
+**What was wrong** — that rule disqualifies almost all culture/tech/sports satire, which is built on real referents (gaming satire needs Nintendo, music satire needs real bands).
+
+**Decision now** — real people are only out as subjects of **political or economic** stories, which collapses into the topic rule (REFERENCE §3).
+
+**Rule for next time** — test a rule against real examples of the content you *want*, not only the content you want to exclude.
+
+---
+
+### YouTube share too low for the mixing rule
+`Wrong assumption · Feed ordering · 2026-10-07` · criterion 3
+
+**What was wrong** — "at most 4 RSS in a row" mathematically needs YouTube to be **≥ 20%** of posts. With 57 RSS and 10 videos (14.9%), 15 runs of RSS need 14 separators but only 10 videos exist, so the last ~13 RSS items would tail off unbroken.
+
+**Fix** — raise YouTube results per run (`fetch_youtube.py` now requests 30 → ~34%).
+
+**Rule for next time** — when a rule constrains a mix, work out the minimum ratio it needs and check the data meets it. The algorithm still needs a deliberate fallback for when one source runs dry.
