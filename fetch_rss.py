@@ -19,7 +19,7 @@ import feedparser
 # Post-redirect URLs. Three of these 301'd when the original guesses were used,
 # so these are the final destinations — saves a round trip per fetch.
 FEEDS = {
-    # NOTE: ClickHole's content is explicit (see BUILD_LOG content warning).
+    # NOTE: ClickHole's content is explicit (see docs/REFERENCE.md content warning).
     # Kept for testing; decide whether to drop it or gate it behind the safety
     # filter before this feeds a public site.
     "clickhole": "https://www.clickhole.com/feed/",
