@@ -1,13 +1,19 @@
 # Satire Feed — Reference
 
-**What's true now.** Organised by topic. Each item is the current answer plus a short why.
-History and rejected options → [NOTES.md](NOTES.md). Mistakes and what they taught → [LESSONS.md](LESSONS.md).
+## How to use this file
+
+- This file is a **quick lookup of what's true right now**: every current decision, in one line each.
+- Each section ends with a link to the matching section of [NOTES.md](NOTES.md), which explains the reasoning, the options we rejected, and examples.
+- Mistakes and what they taught us are in [LESSONS.md](LESSONS.md).
+- Technical terms are explained the first time they appear. There's also a glossary at the end of NOTES.md.
 
 ## Status
 
-- **Done:** RSS + YouTube ingestion (fetch → normalize → JSON). Database Phase A (design decisions A1–A6) and Phase B (Supabase connected from Python).
-- **Next:** Database Phase C — `schema.sql` is written; run it in Supabase's SQL editor.
-- **Open questions:** do feed URLs carry tracking params (affects A5) · regenerate `normalized_youtube_output.json` with 30 videos if not done yet.
+- ✅ RSS articles and YouTube videos can be fetched and cleaned into JSON files.
+- ✅ The database is designed (decisions A1–A6 in §6).
+- ✅ The Supabase database is set up and Python can connect to it (Phase B).
+- ✅ The `posts` table has been created in Supabase from `schema.sql` (Phase C).
+- ➡️ **Next: Phase D, the insert script.** This is a Python script that copies the posts from the JSON files into the database (see §6).
 
 ## Contents
 1. [What the project is](#1-what-the-project-is)
@@ -22,197 +28,198 @@ History and rejected options → [NOTES.md](NOTES.md). Mistakes and what they ta
 
 ## 1. What the project is
 
-An Instagram-style infinite-scroll website of satire:
-- **Text** from three sources: (a) real satire articles aggregated via RSS, (b) original articles written by an LLM, (c) LLM articles that use RSS articles as inspiration.
-- **Images**: AI-generated (image-gen API), plus images sourced from Instagram and the web.
-- **Videos**: AI-generated satire/meme videos found via the YouTube Data API.
+- It's a website that looks like an Instagram feed, where every post is satire.
+- The feed uses **infinite scroll**: more posts load automatically as you scroll down.
+- There are three kinds of post: **text** (satire articles), **images**, and **videos**.
+- Text comes from real satire websites (via RSS, explained in §4), and later also from an AI language model (an **LLM**).
+- Images will come from an AI image generator, Instagram, and the web. None of this is built yet.
+- Videos come from YouTube.
+- Every post is clearly labeled as satire or AI-generated, so nobody mistakes it for real news.
 
-Everything is clearly labeled as satire / AI-generated so it can't be mistaken for real news.
+*Full context → [NOTES §1](NOTES.md#1-what-the-project-is)*
 
 ## 2. Architecture
 
-### System map
-Four systems, talking only through defined interfaces:
-1. **Generation / ingestion** — a scheduled job (not per-visitor) that fetches RSS + YouTube and calls LLM / image-gen APIs, then writes to the database.
-2. **Database** — stores posts; later also the site's own engagement data (on-site likes/views).
-3. **Backend API** — FastAPI. Reads the DB, serves paginated JSON, records likes.
-4. **Frontend** — React. Renders the feed, calls the API on scroll.
+### The parts of the system
+- **Ingestion** is a script that collects posts and saves them to the database. It runs on a schedule, not each time someone visits.
+- The **database** stores every post.
+- The **backend** is a Python program that reads from the database and sends posts to the website. It will be built with **FastAPI**, a Python library for this job.
+- The **frontend** is the website itself. It will be built with **React**, a JavaScript library for building websites.
+- **Hosting** means each of these parts needs to run on a server that's always online, because the site is public.
+- **Scheduling** means a **cron job** (a task the server runs automatically at set times) will run the ingestion script.
+- **Attribution** means every RSS article and YouTube video shows a link to where it came from.
+- A **content safety filter** will block inappropriate posts. It's needed for both YouTube and RSS.
 
-Because the site is public:
+### Technology choices
+- The backend uses Python with FastAPI, because the ingestion scripts are already written in Python.
+- The database is **Postgres** (a popular SQL database), hosted by a company called **Supabase**.
+- Python talks to the database using a library called **psycopg** (see decision A6).
+- The frontend uses React.
+- The AI text service has not been chosen yet.
+- The AI image service has not been chosen yet.
+- Videos come from the **YouTube Data API**, which is YouTube's official way for programs to search for videos. An **API** is a defined way for one program to request data from another.
 
-5. **Hosting** — frontend, backend and DB each need a public host.
-6. **Scheduling** — a cron job triggers ingestion in production.
-7. **Attribution** — RSS and YouTube posts always store and display the original source link. Generated content is labeled AI-generated satire.
-8. **Content safety filter** — needed for **both** YouTube and RSS (some RSS sources are explicit — see §4).
-
-### Tech choices
-| Layer | Choice | Why |
-|---|---|---|
-| Backend | Python + FastAPI | Same language as the ingestion scripts |
-| Database | Hosted Postgres on Supabase | Public site needs a server-hosted DB (not SQLite). SQL model + `LIMIT/OFFSET` fit an infinite feed better than Firestore, and Firebase's main perk (no backend) doesn't apply. |
-| DB access | `psycopg` 3 + raw SQL | See A6 |
-| Frontend | React | Realistic modern web dev, chosen over plain HTML/JS deliberately |
-| Text generation | LLM API — **not chosen yet** | Also powers the topic classifier |
-| Image generation | Image-gen API — **not chosen yet** | |
-| Video | YouTube Data API v3 | Only major platform with self-serve API access in 2026 |
+*Full context → [NOTES §2](NOTES.md#2-architecture)*
 
 ## 3. Content policy
 
-Taste/positioning choices, not legal requirements.
+- **Allowed topics:** culture, tech, sports, lifestyle, music, and absurd or fantastical stories.
+- **Not allowed:** political satire and economic satire.
+- Real people can appear in posts, except as the subject of a political or economic story.
+- Filtering will be done by an LLM that reads each post and decides whether it's about politics or the economy.
+- Category tags from the RSS feeds are not used for filtering, because testing showed they would remove good articles.
+- We prefer satire sites that rarely write about politics, so the filter has less to remove.
 
-**Rule 1 — Topics.** In: culture, tech, sports, lifestyle, music, absurdist/surreal/fantastical. Out: political and economic satire.
-
-**Rule 2 — Real people.** Real people are only out as subjects of *political or economic* stories.
-
-| Case | Verdict |
-|---|---|
-| Real politicians/executives in fake political or economic reporting | **Out** |
-| Real people in culture/tech/sports/music stories | Fine |
-| Real brands/franchises in absurd scenarios | Fine |
-| Fantastical tabloid content (vampires, aliens) | Actively wanted |
-
-In practice Rule 2 collapses into Rule 1: filter out political/economic stories and the real-names concern goes with them.
-
-**Filtering = one pass: an LLM topic classifier** on title + body ("is this political/economic?"). No tag-based pre-filter — measured and found harmful (see LESSONS → Design decisions).
-
-**Source selection follows from this:** prefer sites that are natively culture/tech/absurdist, so political items are the exception and the filter is cheap.
+*Full context → [NOTES §3](NOTES.md#3-content-policy)*
 
 ## 4. Sources
 
-### RSS — in use (`fetch_rss.py`, 5 feeds, ~57 items per fetch)
-| Source | Feed URL | Gives you | Notes |
-|---|---|---|---|
-| ClickHole | `https://www.clickhole.com/feed/` | Full text (~2,000 chars) | ⚠️ **Explicit content** (sexual references, body horror). Must go through the content-safety filter, or be dropped. |
-| Reductress | `https://reductress.com/feed/` | **Title + link only** | Zero politics |
-| The Hard Times | `https://thehardtimes.net/feed/` | Full text (~2,900 chars) | Music/punk culture, daily |
-| The Betoota Advocate | `https://www.betootaadvocate.com/latest/rss/` | Full text (~2,250 chars) | ~35% political; swears freely |
-| The Onion | `https://theonion.com/feed/` | Full text | Politics is a large share — classifier does heavy lifting |
+### RSS feeds
+- **RSS** is a format websites use to publish a list of their latest articles so that programs can read them. No permission or API key is needed.
+- `fetch_rss.py` reads 5 feeds and gets about 57 articles per run.
 
-Body text comes in two shapes only: **full text** or **none** (Reductress). So: one nullable `body` column, two card layouts in React.
+| Source | Feed URL | What the feed gives us |
+|---|---|---|
+| ClickHole | `https://www.clickhole.com/feed/` | The full article text. ⚠️ Contains explicit content, so it must pass the safety filter. |
+| Reductress | `https://reductress.com/feed/` | The title and link only, with no article text. |
+| The Hard Times | `https://thehardtimes.net/feed/` | The full article text. |
+| The Betoota Advocate | `https://www.betootaadvocate.com/latest/rss/` | The full article text. About a third of it is political. |
+| The Onion | `https://theonion.com/feed/` | The full article text. A large share of it is political. |
 
-**Possible later additions:** Weekly World News (ideal fit, ~monthly), Hard Drive (gaming, stale since July 2026 — recheck). Rejected sources → NOTES.
+- An article either comes with its full text or with no text at all. There is no in-between.
 
-### RSS — rules for the ingestion script
-1. **Find feed URLs from the homepage's `<link rel="alternate" type="application/rss+xml">` tag** — don't guess `/feed/`.
-2. **Send a `User-Agent` header** — some sites 403 without one.
-3. **Follow redirects, then sanity-check** the result is RSS from the expected publisher. Store the post-redirect URL.
-4. **Open files with `encoding="utf-8"`** — keeps stored text correct on Windows.
+### Rules for reading RSS feeds
+- Find a site's feed address from its homepage, rather than guessing it.
+- Send a **User-Agent** header (a short label saying which program is asking), because some sites refuse requests without one.
+- After following a redirect, check that the result is really an RSS feed from the expected site.
+- Always open files with `encoding="utf-8"`, so special characters are saved correctly on Windows.
 
-### YouTube (`fetch_youtube.py`)
-- Search query `"AI generated dog memes"`, **30 results** per run (needed for the feed's mixing ratio — see §6).
-- Quota per run: ~100 units (search) + 1 (stats), out of 10,000/day.
-- Still needs the content-safety filter (age-restricted / inappropriate results).
+### YouTube
+- `fetch_youtube.py` searches for "AI generated dog memes" and gets 30 videos per run.
+- We get 30 videos because the feed-mixing rule needs videos to be at least 20% of all posts (see §6).
+- One run uses about 101 of the 10,000 free **quota units** YouTube allows per day. Quota units are YouTube's way of limiting how much each program can use the API.
+- YouTube results still need a content safety filter.
 
-### Images
-- AI generation via an image-gen API (not chosen).
-- Instagram + web sourcing — ⚠️ Instagram's API is closed to hobby projects (see NOTES → Platform API findings). Revisit when building this.
-- Semantic duplicates (same meme, different source) → a later AI dedup tool.
+### Images and AI text
+- Neither is built yet.
+- Getting images from Instagram is blocked for now, because Instagram doesn't give hobby projects API access.
 
-### LLM text
-Not built. API not chosen.
+*Full context → [NOTES §4](NOTES.md#4-sources)*
 
 ## 5. Pipeline
 
-```
-fetch_rss.py      feeds  -> raw_rss_output.json            (stage 1: HTTP, cached)
-                         -> normalized_rss_output.json     (stage 2: free, always re-runs)
-fetch_youtube.py  API    -> raw_search_video_output.json, raw_video_statistics_output.json (cached)
-                         -> normalized_youtube_output.json
--- next --
-insert script     normalized JSON -> posts table           (feed_position NULL)
-reshuffle step    read all rows, interleave, UPDATE feed_position
-```
+- The **pipeline** is the series of steps a post goes through, from the internet to the database.
+- **Step 1, fetch:** download the raw data and save it to a `raw_*.json` file.
+- The raw file is **cached**, meaning it's saved and reused instead of downloaded again each time.
+- **Step 2, normalize:** convert every post into the same simple format and save it to a `normalized_*.json` file.
+- Normalizing is needed because each website formats its feed differently.
+- **Step 3, insert:** copy the normalized posts into the database. This is Phase D, and it's next.
+- **Step 4, reshuffle:** decide the order posts appear in the feed. This isn't built yet.
+- All `*_output.json` files are excluded from Git, because the scripts can recreate them at any time.
 
-- **Why two stages:** raw responses are cached, so changing the normalize step costs no HTTP requests or API quota, and any field dropped at normalization (e.g. tags) can be recovered from the raw file.
-- **Normalized shape** is one flat dict per post — the first draft of the DB row. Both scripts emit `type` and `source_type`.
-- All `*_output.json` files are gitignored (generated, regenerable, contain third-party content).
+*Full context → [NOTES §5](NOTES.md#5-pipeline)*
 
 ## 6. Database
 
-### Design decisions (Phase A — all decided)
-| # | Decision | Choice | Why |
-|---|---|---|---|
-| A1 | Table layout | **One `posts` table**, nullable type-specific columns, `type` discriminator | The main query is "next 20 posts, any type" — one table, one query, one index. RSS and YouTube share 8 columns; YouTube adds 5. (The "nulls approach" to ER subclasses, textbook §4.1.11.) |
-| A2 | Feed order | **No `score` column. Sort by precomputed `feed_position`** | Chronological sort put every video at the bottom. Imported engagement numbers aren't comparable across sources. |
-| A3 | Categories | **Not stored** | Tags are mostly one-off junk; still recoverable from raw files. |
-| A4 | Primary key | **`id BIGSERIAL`** (surrogate) | `url` is a candidate key but long (copied into every future foreign key) and can change; a PK must never change. `BIGSERIAL` over `SERIAL`: widening a PK later is painful. |
-| A5 | Uniqueness | **`UNIQUE (url)`** + **`INSERT ... ON CONFLICT (url) DO NOTHING`** | Feeds are a sliding window, so every run re-fetches old items. The constraint blocks exact duplicates for every writer; `ON CONFLICT` skips them instead of erroring (which would abort the whole transaction). Makes ingestion idempotent. |
-| A6 | Python ↔ Postgres | **`psycopg` 3 + raw SQL** | Writes real SQL (CSC343). Works with any Postgres host — switching = changing `DATABASE_URL`. Rejected `supabase-py` (hides SQL, lock-in) and ORMs (hides SQL, big extra layer). |
+### Design decisions
+- **A1:** All posts go in **one table** called `posts`. If a column doesn't apply to a type of post, it's left empty for that post.
+- **A2:** The feed order is stored in a column called `feed_position`. Posts are not sorted by date or by popularity.
+- **A3:** Category tags from the feeds are not stored.
+- **A4:** Each post is identified by an `id` number that Postgres fills in automatically (1, 2, 3…). This is the table's **primary key**: the column that uniquely identifies each row.
+- **A5:** Two posts can't have the same `url`. When a post is already in the table, inserting it again quietly does nothing.
+- **A6:** Python talks to the database with the `psycopg` library, and we write the SQL ourselves.
+- **A6 safety rule:** always pass values into SQL with `%s` placeholders, never by building the SQL string with f-strings. This prevents **SQL injection**, an attack where text from the internet gets run as SQL.
 
-**A5 accepted limits:** catches exact URL repeats only — semantic duplicates are for the later AI dedup tool. Posts with `url` NULL (LLM / generated) aren't deduplicated (Postgres allows many NULLs under UNIQUE). Edited articles keep their first-fetched version.
+### Feed ordering
+- The feed mixes RSS articles and YouTube videos randomly.
+- No more than 4 posts in a row can come from the same kind of source.
+- A Python step calculates every post's `feed_position` after the posts are in the database.
+- The order is recalculated every time the ingestion job runs.
+- The website loads one page at a time with `ORDER BY feed_position LIMIT 20 OFFSET …`, which means "sort by position, skip the earlier pages, and return the next 20."
 
-**A6 rule:** always pass values with `%s` placeholders — never build SQL with f-strings or `+` (SQL injection).
+### Columns of the `posts` table
+- The exact definition is in `schema.sql`.
+- **`NOT NULL`** means a column must have a value in every row.
+- A column can only be `NOT NULL` if every type of post has that value, because all types share one table.
+- The `NOT NULL` columns are `id`, `type`, `source_type`, `source` and `fetched_at`.
+- All other columns can be left empty.
+- An empty value is stored as **NULL** (the database's "no value"), never as an empty string `""`.
 
-### Feed ordering algorithm (A2 in detail)
-- **Rule:** random mix of RSS and YouTube, **at most 4 consecutive items of the same `source_type`**; the mix within each run is random.
-- **Runs in Python, after ingestion, over all DB rows** — not in SQL ("max 4 in a row" depends on what's already placed, which is procedural), not on the JSON files (they only hold the latest fetch).
-- **Recompute every `feed_position` on each cron run.** Instant at this scale; tunable with no HTTP cost.
-- **Ratio constraint:** "max 4 RSS in a row" needs YouTube ≥ 20% of posts. 30 videos per run gives ~34%. The algorithm still needs a deliberate fallback for when one source runs dry.
-- **Known rough edge:** a reshuffle while someone is scrolling can cause skips/repeats for them. Tolerable; revisit if seen.
-- **Pagination:** `ORDER BY feed_position LIMIT 20 OFFSET (page-1)*20`. Fine at this scale. Cursor pagination would change the API contract and React, so only if needed.
+| Column | Must have a value? | What it holds |
+|---|---|---|
+| `id` | Yes (automatic) | The post's number, filled in by Postgres. |
+| `type` | Yes | `text`, `video` or `image`. It tells the website which card design to use. |
+| `source_type` | Yes | `rss`, `youtube` or `llm`. It records where the post came from. |
+| `source` | Yes | The specific site or channel, e.g. `hard_times`. |
+| `title` | No | The headline, video title or caption. Text posts must have one. |
+| `url` | No | The link to the original. No two posts can share one. |
+| `author` | No | The writer or channel. |
+| `body` | No | The article text. |
+| `published_at` | No | When the original site published it. It's only used for display. |
+| `fetched_at` | Yes (automatic) | When our script saved the post. Postgres fills it in. |
+| `feed_position` | No | The post's place in the feed. The reshuffle step sets it. |
+| `video_id` | No | YouTube's ID for the video (YouTube only). |
+| `channel_id` | No | YouTube's ID for the channel (YouTube only). |
+| `view_count` | No | The number of views (YouTube only). |
+| `like_count` | No | The number of likes (YouTube only). |
+| `comment_count` | No | The number of comments (YouTube only). |
 
-### Columns (`schema.sql` is the source of truth)
+- The database rejects a text post that has no title. This rule is written in `schema.sql` as a **CHECK constraint** (a rule every row must pass).
+- The database rejects any `type` or `source_type` value that isn't in its allowed list.
 
-**NOT NULL:** `id`, `type`, `source_type`, `source`, `fetched_at` — values our own code always sets. **Everything else is nullable** — one table holds every post type (A1), so a column is only NOT NULL if *all* types have it. Missing values are stored as NULL, never `""` (see LESSONS).
-| Column | Notes |
-|---|---|
-| `id` | `BIGSERIAL PRIMARY KEY` (A4) |
-| `type` | Content kind: `text` / `video` / `image` — picks the React card |
-| `source_type` | Provenance: `rss` / `youtube` / `llm` — attribution + mixing. Separate from `type` because LLM generation will produce both text and images. |
-| `source` | e.g. `hard_times`, channel name |
-| `title` | Nullable — images can have no caption. **Text posts must have one** (`CHECK (type <> 'text' OR title IS NOT NULL)`). React needs a no-title card. |
-| `url` | `UNIQUE` (A5). NULL for generated posts |
-| `author` | |
-| `body` | NULL for Reductress, videos, images |
-| `published_at` | Display only, not sorting |
-| `fetched_at` | **Must** be set at insert — can't be reconstructed later |
-| `feed_position` | Sort key, set by the reshuffle step (A2) |
-| `video_id`, `channel_id`, `view_count`, `like_count`, `comment_count` | YouTube only |
+### Supabase setup (Phase B, done)
+- The project is called `satire-feed` and is hosted in Ireland (`eu-west-1`). We chose to keep that region.
+- Python connects through Supabase's **Session pooler** address, which contains `pooler.supabase.com`.
+- The connection address, including the password, is saved in `.env` as `DATABASE_URL`. That file is never committed to Git.
+- The database password uses only letters and numbers.
+- Supabase pauses free projects after a period without use. Click **Restore** in the dashboard to wake it up.
+- `helloworld.py` tests the connection.
+- After editing `.env`, open a new terminal before running anything.
 
-### Supabase setup (Phase B — done 2026-11-15)
-- Project `satire-feed`, region **`eu-west-1` (Ireland)** — kept deliberately (decided 2026-11-18); ~80–100 ms extra per query from Toronto, acceptable for now.
-- Connection: **Connect → Direct → Session pooler**. Host `*.pooler.supabase.com`, port `5432`. Stored in `.env` as `DATABASE_URL` (gitignored).
-- Password: letters + digits only (symbols break the URL). Can't be viewed later, only reset: Project Settings → Database.
-- Free tier pauses inactive projects — restore from the dashboard; nothing is lost.
-- Connection test: `helloworld.py` runs `SELECT version()`.
-- After editing `.env`, **open a fresh terminal** (see LESSONS).
+### Phase C: create the table (done)
+- The table definition is saved in `schema.sql`, and it has been run in Supabase.
 
-### Remaining build phases
-**C — Schema:** write `CREATE TABLE posts` in **`schema.sql`** in the repo (version-controlled, rebuildable), run it in Supabase's SQL editor.
-**D — Insert path:** Python script reads each normalized JSON and inserts with `ON CONFLICT (url) DO NOTHING`. `fetched_at` is filled by the DB default — don't send it. Things the script must handle:
-- **Convert empty values (`""`) to `None`** before inserting, so they're stored as NULL (LESSONS: `""` vs NULL). Without this, `""` titles also slip past the title CHECK.
-- **`ON CONFLICT` only covers UNIQUE conflicts.** A `CHECK` violation (e.g. a text post with no title) is an **error** that aborts the rest of the transaction. Decide: filter bad rows in Python first (DB check = safety net), or catch errors per row and log them.
-**E — Verify:** row count matches item count · **run the insert twice, count must not change** (tests A5) · `published_at` came back as a timestamp, not a string.
+### Phase D: insert script (next)
+- The script reads both normalized JSON files and inserts every post into `posts`.
+- It turns every `""` into `None` first, so the database stores NULL.
+- It skips posts that would break a database rule, and prints which ones it skipped.
+- It doesn't send `id`, `fetched_at` or `feed_position`. The database or the reshuffle step fills those in.
+- A reference version is in `[AI GEN] insert_posts.py`. Write your own as `insert_posts.py`.
+
+### Phase E: check it worked
+- The table should hold 87 posts: 57 articles and 30 videos.
+- Running the insert script a second time should add 0 posts.
+- `published_at` should be stored as a date and time, not as text.
+
+*Full context → [NOTES §6](NOTES.md#6-database)*
 
 ## 7. TODO
 
 **Now**
-- [x] Phase C — write `schema.sql` (2026-11-18)
-- [ ] Phase C — run it in Supabase
-- [ ] Phase D — insert script
-- [ ] Phase E — verify
-- [ ] Check feed URLs for tracking params (`?utm_...`)
-- [ ] Fix `.env` line 2 parse warning
-- [ ] Regenerate `normalized_youtube_output.json` (30 videos)
+- [ ] Phase D: write the insert script
+- [ ] Phase E: check it worked
+- [ ] Fix the warning about line 2 of `.env`
 
 **Next**
-- [ ] Reshuffle step (feed ordering algorithm)
-- [ ] Choose LLM API — blocks generation *and* the topic classifier
-- [ ] Choose image-gen API
-- [ ] LLM topic classifier (political/economic filter)
-- [ ] Content-safety filter for YouTube **and** RSS
-- [ ] FastAPI `GET /posts?page=N`, sorted by `feed_position`
-- [ ] React infinite-scroll feed
+- [ ] The reshuffle step (feed ordering)
+- [ ] Choose an LLM service (needed for AI text and for the topic filter)
+- [ ] Choose an image-generation service
+- [ ] The topic filter
+- [ ] The content safety filter for YouTube and RSS
+- [ ] The backend: FastAPI `GET /posts?page=N`
+- [ ] The frontend: React infinite-scroll feed
 
 **Housekeeping**
-- [ ] Recreate the venv (its `pip.exe` points at the old folder path — see LESSONS)
+- [ ] Recreate the venv, because its `pip.exe` points at the project's old folder (see LESSONS)
 
 **Done**
-- [x] Platform research → pivot to generation; YouTube kept; RSS added (2026-09-19 / 09-23)
+- [x] Platform research, then switching to generated content plus RSS (Sept 2026)
 - [x] Content policy (2026-09-23)
-- [x] RSS source research + shortlist (2026-09-23 / 10-01)
-- [x] `fetch_rss.py` two-stage ingestion (2026-10-01)
-- [x] `fetch_youtube.py` with normalize step
-- [x] Database Phase A decisions (2026-10-02 → 11-15)
-- [x] Database Phase B — Supabase connected (2026-11-15)
-- [x] Git + GitHub repo `khushil-sketch/satire-feed` (2026-11-14)
+- [x] Choosing the RSS sources (2026-09-23 to 10-01)
+- [x] `fetch_rss.py` (2026-10-01)
+- [x] `fetch_youtube.py`, with 30 videos
+- [x] Database decisions A1 to A6 (2026-10-02 to 11-15)
+- [x] Phase B: Supabase connected (2026-11-15)
+- [x] Phase C: `schema.sql` written and run (2026-11-18)
+- [x] Checked RSS URLs for tracking codes; none were found (2026-11-18)
+- [x] Git and the GitHub repo `khushil-sketch/satire-feed` (2026-11-14)

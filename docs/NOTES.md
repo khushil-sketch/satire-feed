@@ -1,153 +1,522 @@
-# Satire Feed — Notes & Archive
+# Satire Feed — Notes
 
-Background research, project history, rejected options, design reasoning, future ideas and the glossary. Nothing here is needed to know what the project *is* today — that's [REFERENCE.md](REFERENCE.md).
+## How to use this file
+
+- This file holds **the full context behind every decision** in [REFERENCE.md](REFERENCE.md): why each choice was made, which options were rejected, and examples.
+- Sections §1 to §6 have the same numbers and titles as REFERENCE.md, so a one-line decision there has its explanation in the matching section here.
+- §7 to §9 cover things REFERENCE doesn't need: the project's history, future ideas, and the original time estimate.
+- Mistakes and wrong assumptions are written up in detail in [LESSONS.md](LESSONS.md). This file links to them rather than repeating them.
+- Technical terms are explained the first time they appear. The [glossary](#glossary) at the end collects all of them.
 
 ## Contents
-1. [Project history](#1-project-history)
-2. [Platform API findings (2026)](#2-platform-api-findings-2026)
-3. [RSS source research](#3-rss-source-research)
-4. [Ingestion design reasoning](#4-ingestion-design-reasoning)
-5. [Database: how the schema questions started](#5-database-how-the-schema-questions-started)
-6. [Timeline estimate](#6-timeline-estimate)
-7. [Future ideas (v2+)](#7-future-ideas-v2)
-8. [Glossary](#glossary)
+1. [What the project is](#1-what-the-project-is)
+2. [Architecture](#2-architecture)
+3. [Content policy](#3-content-policy)
+4. [Sources](#4-sources)
+5. [Pipeline](#5-pipeline)
+6. [Database](#6-database)
+7. [Project history](#7-project-history)
+8. [Future ideas](#8-future-ideas)
+9. [Timeline estimate](#9-timeline-estimate)
+10. [Glossary](#glossary)
 
 ---
 
-## 1. Project history
+## 1. What the project is
 
-- **2026-09-18** — planned as an *aggregator* of existing content from Reddit / Instagram / TikTok / Facebook.
-- **2026-09-19 — pivot to generation.** Every major platform turned out to block hobby-scale content-discovery API access (§2). Plan became: generate satire with LLM + image-gen APIs; keep YouTube for video.
-- **2026-09-23 — partial re-pivot to aggregation via RSS.** Question: does the platform lockdown also block satire news via RSS? No. Platform APIs gate access to *other users'* content behind app review; RSS is publisher-controlled syndication — publishing a feed *is* opting in to being pulled. Decision: do all three text approaches (RSS aggregation, LLM original, LLM inspired by RSS) rather than pick one. Only affects text; images and video unchanged.
-- **2026-09-23** — content policy written; RSS sources researched.
-- **2026-10-01** — RSS ingestion working (two-stage). Database build plan drafted.
-- **2026-10-02 → 10-07** — schema decisions A1–A3; feed ordering algorithm.
-- **2026-11-14** — returned after ~5 weeks; chat history had been auto-deleted. Git + GitHub set up.
-- **2026-11-15** — A4–A6 decided; Supabase connected. Images expanded to include Instagram + web sourcing. Build log split into REFERENCE / LESSONS / NOTES.
+### Why the content comes from three kinds of source
+- The original plan was to **aggregate** existing posts, meaning to collect them from Reddit, Instagram, TikTok and Facebook.
+- That turned out to be impossible for a hobby project in 2026, because every one of those platforms blocks this kind of access (see §4, "Why social platforms were ruled out").
+- So the plan changed to **generating** satire ourselves with an **LLM** (a large language model, an AI that writes text, such as Claude or GPT) and an AI image generator.
+- Later we found that satire websites publish **RSS feeds**, which programs are allowed to read freely (see §4). So real satire articles came back into the plan.
+- YouTube was kept for videos throughout, because its API is still open to hobby projects.
 
-## 2. Platform API findings (2026)
+### The three kinds of text post
+- **Real articles** taken from satire websites' RSS feeds.
+- **Original articles** written entirely by an LLM.
+- **Inspired articles**, where the LLM writes a new article using an RSS article as its starting idea.
+- We decided to do all three instead of choosing one, because they work well together. The RSS articles also give the LLM examples of the style we want.
 
-Checked each platform directly; it's a 2026-wide lockdown pattern, not a Reddit-specific fluke.
+### Why everything is labeled
+- **Satire** is fake content written to be funny, and everyone is meant to know it's fake. That's legal, and it's what this project is.
+- **Disinformation** is fake content presented as real, in order to deceive people. That's what this project must never look like.
+- Because the site generates fake news stories, a post shown without context could be mistaken for real news. Clear "satire" and "AI-generated" labels prevent that.
 
-- **Reddit** — self-serve API registration closed. Every request needs manual approval under the "Responsible Builder Policy", often with no response, skewed toward established commercial applicants. This blocked us first.
-- **Instagram** — personal accounts aren't API-accessible. Even Business/Creator accounts only reach *other* Business/Creator accounts via "Business Discovery", and require Meta App Review (2–4 weeks, demo videos per permission, business verification).
-- **TikTok** — the Research API (content discovery) is restricted to academic/nonprofit researchers. No paid tier.
-- **Facebook** — same Meta App Review as Instagram; public content discovery is a special grant for select partners.
-- **YouTube** — unaffected. Data API v3 is self-serve via Google Cloud Console with a free tier.
+## 2. Architecture
 
-**Conclusion:** aggregating other people's content from social platforms isn't buildable for a hobby project in 2026. Generating content ourselves sidesteps it — calling a model API needs no access to anyone's platform data. (Relevant again now that Instagram is back in the image plan.)
+### Why the system is split into separate parts
+- Each part (ingestion, database, backend, frontend) only talks to the others in defined ways.
+- That means each part can be built, tested and changed on its own. For example, the ingestion scripts can be rewritten without touching the website.
 
-## 3. RSS source research
+### What each part does, in more detail
+- **Ingestion** runs on a schedule, for example every few hours, rather than whenever someone visits.
+  - Why: fetching feeds and calling AI services is slow and costs money or quota. Doing it once per schedule and saving the results means visitors just read from the database, which is fast.
+- **The backend** is the middle layer between the website and the database.
+  - A visitor's browser never talks to the database directly. It asks the backend something like `GET /posts?page=2`, and the backend runs the database query and returns the posts as **JSON** (a simple text format for data that both Python and JavaScript can read).
+  - Keeping the database behind the backend means the database password never has to be sent to visitors' browsers.
+- **The frontend** runs in the visitor's browser and asks the backend for the next page of posts as they scroll.
 
-Researched 2026-09-23; every feed fetched and inspected directly.
+### Why each technology was chosen
+- **Postgres, hosted (not SQLite):**
+  - **SQLite** is a database stored as a single file on your own computer. It's great for learning, but a public website needs its database online all the time, even when your laptop is off.
+  - **Postgres** is a full database server, and it uses the same SQL you're learning in CSC343.
+- **Postgres rather than Firebase/Firestore:**
+  - Firestore is a **NoSQL** database, meaning it doesn't use SQL tables and queries. Learning it would be a whole separate way of thinking about data.
+  - SQL's `LIMIT` and `OFFSET` map directly onto "give me the next 20 posts", which is exactly what infinite scroll needs. Doing the same in Firestore is clumsier.
+  - Firebase's main selling point is that the website can talk to the database directly, with no backend. We're building a backend anyway, so that advantage doesn't apply.
+- **Supabase as the host:**
+  - Postgres is a program that has to run on a server that's always on. Supabase is a company that runs that server for us, with a free tier.
+  - We only use Supabase as "a Postgres server on the internet". We don't use its extra features (its own API, login system, or file storage). This keeps us free to move to another host later.
+- **React rather than plain HTML and JavaScript:**
+  - Plain HTML/JavaScript would be simpler to learn.
+  - React was chosen on purpose, because it's how most real websites are built today, and the goal is a realistic modern web development experience.
+- **FastAPI for the backend:** it's a widely used Python library, and the rest of the project is already in Python.
 
-### Tier 2 — usable with caveats (not in use yet)
-| Site | Feed URL | Caveat |
-|---|---|---|
-| Weekly World News | `https://weeklyworldnews.com/feed/` | Purely fantastical = ideal fit, but publishes ~monthly. Flavour, not volume. |
-| Hard Drive | `https://hard-drive.net/feed/` | Gaming culture = ideal topic, but stale since July 2026. Recheck. |
+## 3. Content policy
 
-(The Onion was originally Tier 2 because of its political share; it's now in use, relying on the classifier.)
+### These are taste choices, not legal rules
+- Political satire using real names is legal. We simply don't want it on this site.
+- The reasons are about what kind of site this is: fun, culture-focused satire, not political commentary, and nothing that could pass as believable fake news about real politics.
 
-### Rejected
-- **SportsPickle** — domain sold; feed redirects to an unrelated game site.
-- **The Fauxy** — no RSS feed.
-- **Cracked** — HTTP 403 to non-browser requests.
-- **The Daily WTF** — real anecdotes with satirical framing, not fake news.
-- **McSweeney's Internet Tendency** — ~60% political, low volume.
-- **Babylon Bee, The Beaverton, NewsThump, The Daily Mash** — political satire is their core premise; the filter would strip most of the feed.
-- **Huzlers, World News Daily Report, National Report** — deceptive fake news designed to be mistaken for real reporting. Violates the content policy.
+### How Rule 2 (real people) changed
+- The first version said "no real names and no real events" at all.
+- That turned out to rule out almost all culture, tech and sports satire, because those genres depend on real things. Gaming satire needs Nintendo, music satire needs real bands, and sports satire needs real athletes.
+- So the rule was narrowed: real people are only off-limits as the **subject of a political or economic story**.
+- In practice, once political and economic stories are filtered out by Rule 1, Rule 2 has nothing left to catch.
+- More detail: LESSONS → "Content policy 'no real names' was too broad".
 
-### Source observations
-- Betoota sent 12 of 15 items untagged; Hard Times and The Onion have the only usable tags (moot now that tags aren't used).
-- Three of five feeds 301-redirect (ClickHole → `www.`, Betoota → trailing slash, The Onion → `/feed/`); storing the final URL saves a round trip.
-- Profanity varies a lot: Betoota swears freely; ClickHole goes much further.
+### Why filtering uses an LLM
+- The question we need answered is about **topic**: "Is this story about politics or the economy?"
+- Answering that requires actually understanding the article, which an LLM can do.
+- A simpler approach would be to look for the names of politicians, but that's both too strict (it would block a harmless story that mentions a politician in passing) and too loose (it would miss political stories that name nobody).
+- The same LLM service will also write the AI-generated articles, so choosing it unblocks both jobs.
 
-## 4. Ingestion design reasoning
+### Why category tags aren't used for filtering
+- RSS articles come with "category" tags chosen by each website, such as `News` or `Music`.
+- The original plan was a cheap first pass: drop anything tagged as political, and send only the rest to the LLM.
+- When we measured the tags on real data, they were useless or worse:
+  - Most tags were used only once.
+  - The different sites shared almost no tags.
+  - ClickHole tags **every** article `News`, so a tag filter would have deleted 13 perfectly good absurd articles.
+- Full numbers and reasoning: LESSONS → "Tag-based political filter would have deleted good articles".
 
-Written 2026-10-01 while studying `[AI GEN] fetch_rss.py` as a reference for writing `fetch_rss.py`.
+### Why we prefer non-political satire sites
+- If a site's whole identity is political satire, the filter would remove most of its articles, so including it adds little.
+- If a site mostly writes about culture, the filter only has to remove the occasional political piece.
 
-### Reference structure
+## 4. Sources
+
+### What RSS is, and why it isn't blocked like social platforms
+- **RSS** is a standard format that websites use to publish a list of their latest articles, in a form programs can read.
+- A website that publishes an RSS feed is deliberately inviting programs to read it. That's the whole purpose of a feed.
+- Social platforms are different. Their **APIs** (the official ways for programs to request their data) give access to *other users'* posts, and in 2026 they all require a manual approval process.
+- So the platform lockdown described below doesn't affect RSS at all.
+
+### Why social platforms were ruled out (researched September 2026)
+- Each platform was checked directly. The same pattern showed up everywhere, so it wasn't just one platform's policy.
+- **Reddit:** you can no longer just sign up for API access. Every request needs manual approval under Reddit's "Responsible Builder Policy", which often gets no reply and favours established companies. This was the first one that blocked us.
+- **Instagram:** personal accounts can't use the API at all. Business accounts can only see other business accounts, and only after **Meta App Review**, a manual approval process that takes 2–4 weeks and requires demo videos and business verification.
+- **TikTok:** its Research API, the one that allows searching content, is only available to academic and nonprofit researchers. There's no paid option.
+- **Facebook:** it uses the same Meta App Review as Instagram, and access to public content is a special grant given only to selected partners.
+- **YouTube:** unaffected. Anyone can get an API key from Google Cloud Console, with a free daily quota.
+- **Conclusion:** collecting other people's posts from social platforms isn't possible for a hobby project in 2026. Generating content with AI avoids the problem entirely, because calling an AI service doesn't require access to anyone's platform data.
+- ⚠️ This matters again now that Instagram is back in the plan for images. That problem will need solving before image sourcing can be built.
+
+### How the RSS sources were chosen (researched 2026-09-23 and 2026-10-01)
+- Every feed was downloaded and read directly, rather than trusting online lists of feeds, because several feeds in those lists turned out to be dead or wrong.
+- Each source was judged against the content policy in §3.
+- **The five sources in use:**
+  - **ClickHole** writes absurd general-culture satire. Its headlines looked clean, but the full articles turned out to contain explicit sexual jokes and body horror. It stays in only if the content safety filter handles it. (LESSONS → "ClickHole cruder than its headlines suggested".)
+  - **Reductress** writes lifestyle and culture satire with fictional subjects and no politics at all. Its feed only gives the title and link for every article, never the text.
+  - **The Hard Times** writes music, punk and pop-culture satire, and publishes daily. It gives the full article text.
+  - **The Betoota Advocate** is Australian, and mostly writes about sport, culture and lifestyle. About 35% of it is political, it swears a lot, and most of its articles come with no tags.
+  - **The Onion** gives the full article text, which is rare and valuable, but a large share of its articles are political. It was originally a "maybe" for that reason, and is now in use because the topic filter will handle the political ones.
+- **Possible future sources:**
+  - **Weekly World News** (`https://weeklyworldnews.com/feed/`) publishes purely fantastical stories about vampires and aliens, which is a perfect fit. But it only publishes about once a month, so it would add flavour rather than volume.
+  - **Hard Drive** (`https://hard-drive.net/feed/`) writes gaming satire, which is an ideal topic, but it hadn't posted since July 2026. Check again before using it.
+- **Rejected sources:**
+  - **SportsPickle:** its domain was sold, and its feed now redirects to an unrelated game website.
+  - **The Fauxy:** it has no RSS feed.
+  - **Cracked:** it refuses requests from programs (it returns error 403).
+  - **The Daily WTF:** its stories are real anecdotes told in a funny way, not fake news.
+  - **McSweeney's Internet Tendency:** about 60% political, and it publishes rarely.
+  - **The Babylon Bee, The Beaverton, NewsThump, The Daily Mash:** political satire is their whole identity, so the filter would remove most of their feed.
+  - **Huzlers, World News Daily Report, National Report:** these publish fake news designed to fool people into thinking it's real. That's exactly what the content policy forbids.
+
+### Why the RSS reading rules exist
+- **Don't guess feed addresses.** Adding `/feed/` to a website's address is a convention of one particular blogging system (WordPress), and it failed on 4 of 5 sites. The reliable method is to open the site's homepage and read the `<link rel="alternate" type="application/rss+xml">` tag, which every site with a feed includes to point at it.
+- **Send a User-Agent header.** A **header** is extra information sent along with a web request. The **User-Agent** header names the program making the request. Some sites (Cracked, for example) refuse requests that don't include one, because they look like bad bots.
+- **Check where redirects lead.** A **redirect** is when a website says "this has moved, go here instead." Three of our five feeds redirect harmlessly, for example from `clickhole.com` to `www.clickhole.com`. But SportsPickle's feed now redirects to an unrelated game website, so the script must check that what comes back is really the expected feed. Storing the final address also saves an extra request each time.
+- **Use `encoding="utf-8"`.** An **encoding** is the rule for turning characters into bytes in a file. Windows defaults to an older encoding (cp1252) that can't handle every character. Saying `utf-8` explicitly makes sure curly quotes and dashes are saved correctly. (LESSONS → "Console shows `?` for curly quotes and dashes".)
+
+### Why article text comes in only two shapes
+- We expected three levels: the full article, a short summary plus a link, or the title only.
+- When we properly parsed the feeds with code, 4 of 5 sources gave the full article, and Reductress gave the title only. Nobody gave a summary.
+- This is why the database has just one `body` column that's allowed to be empty, and why the website needs only two card designs. (LESSONS → "'Three tiers' of content depth".)
+
+### YouTube details
+- **Why 30 videos per run:** the feed's mixing rule (§6) says no more than 4 articles in a row. That only works if at least 1 post in 5 (20%) is a video. With about 57 articles, 30 videos gives about 34%, which is comfortably enough. With the original 10 videos it was only 15%, which didn't work. (LESSONS → "YouTube share too low for the mixing rule".)
+- **Quota:** YouTube gives each project 10,000 free **quota units** per day. A search costs 100 units, and fetching the statistics for up to 50 videos costs 1. So one run costs about 101 units, and we could run it about 99 times a day.
+- **Why the search query is fixed for now:** "AI generated dog memes" was a starting point for testing. More queries can be added later to get more variety.
+
+### Images (not built yet)
+- AI-generated images will come from an image-generation service, which hasn't been chosen.
+- Images from Instagram and the web were added to the plan on 2026-11-15.
+- Instagram's API is closed to hobby projects (see "Why social platforms were ruled out" above), so this needs a different approach before it can be built.
+- The same meme can appear from two different sources with two different addresses. Our duplicate rule (A5 in §6) only catches identical addresses, so catching these needs a smarter tool, planned for later (§8).
+
+## 5. Pipeline
+
+### What "normalize" means here
+- Each of the five websites formats its feed a bit differently. For example, dates are written in different ways, and the article text is stored in different places.
+- **Normalizing** means converting all of them into one consistent shape: one simple dictionary per post, with the same keys every time.
+- After this step, nothing further down the pipeline (the database insert, the backend, the website) ever needs to know which website a post came from.
+- This is not the same as *database* normalization in CSC343, which is about splitting tables to avoid repeated data.
+
+### Why fetching is split into two stages
+- **Stage 1** downloads the feed and saves the raw response to a file. This is the slow, expensive part, because it uses the internet (and, for YouTube, uses quota).
+- **Stage 2** reads that saved file and normalizes it. This is fast, free, and runs every time.
+- **Caching** means saving the result of an expensive step so it can be reused instead of repeated.
+- Why this split is useful:
+  - You can change how posts are normalized as often as you like without downloading anything again.
+  - If the normalize step drops a field we later decide we want, such as tags, it's still in the raw file and can be recovered.
+- The first version of the script cached the **normalized** output instead. That meant changes to the normalize step silently had no effect, because the old cached result kept being reused. (LESSONS → "Stale cache of normalized output".)
+
+### How the RSS script is organized
+These notes come from studying the reference version, `[AI GEN] fetch_rss.py`, before writing `fetch_rss.py`.
+
 ```
 FEEDS dict (source name -> url)
-  └─ fetch_all_feeds()        loops sources, handles the JSON cache
-       └─ fetch_feed()        one HTTP fetch + parse, checks for failures
-            └─ normalize_entry()   one article -> one flat dict
-                 ├─ parse_published()    date tuple -> ISO 8601 string
-                 ├─ extract_body()       full text, else summary, else ""
-                 └─ extract_categories() tag objects -> list of strings
+  └─ fetch_all_feeds()        loops over the sources, handles the cache
+       └─ fetch_feed()        downloads and parses one feed, checks for failures
+            └─ normalize_entry()   turns one article into one flat dict
+                 ├─ parse_published()    turns the date into a standard text format
+                 └─ extract_body()       gets the full text, else the summary, else ""
 ```
 
-### Why it's split that way
-Each function has one job, and the split follows where the *variance* is:
-- **`normalize_entry`** is the key one — where five publishers' inconsistent output becomes one predictable shape. Everything downstream only deals with that shape.
-- **The small helpers** each handle a *different kind* of inconsistency (dates, body location, tag structure), so a surprise from one publisher is a one-line fix in one place.
-- **`fetch_feed`** owns per-source failure checks — the only layer that knows about HTTP.
-- **`fetch_all_feeds`** owns iteration and caching, and attaches the source name (needed for attribution).
+- Each function has one job.
+- The functions are split where the websites differ. Each small helper handles one kind of difference (dates, article text), so if one website does something unexpected, the fix is one line in one place.
+- `fetch_feed` is the only function that deals with the internet, so it's the one that checks for download failures.
+- `fetch_all_feeds` attaches the source name to every post, which is needed so the website can credit the original site.
 
-### Alternatives considered
-| Approach | Trade-off |
-|---|---|
-| Normalize immediately | Downstream sees one clean shape. Cost: a field you didn't extract means refetching. |
-| **Store raw, normalize later (ELT)** — *what `fetch_rss.py` does now* | Keeps every field; re-deriving costs no HTTP. |
-| Collect all entries, then normalize in bulk | Same as the first, no real gain. |
+### Options considered for when to normalize
+- **Normalize immediately, and only keep the clean version.** Simple, but if you later want a field you didn't keep, you have to download everything again.
+- **Keep the raw version and normalize from it** (what `fetch_rss.py` does now). Nothing is lost, and re-normalizing costs nothing.
+- **Collect everything first, then normalize it all at once.** No real benefit over normalizing as you go.
+- Speed wasn't the deciding factor. Every option handles each article once, and downloading the five feeds takes far longer than processing them. The real question was when to commit to a fixed format: early (simpler) or late (more flexible).
 
-**Efficiency is the wrong axis** — every approach touches each entry once, and the five HTTP requests dominate runtime. The real question is *when you commit to a schema*: early (simpler downstream) vs late (more flexible).
+### Why generated files aren't in Git
+- The `*_output.json` files are created by running the scripts, so they can always be recreated.
+- They change on every run, which would fill the Git history with noise.
+- They contain other people's articles, which shouldn't be published in a public repository.
 
-## 5. Database: how the schema questions started
+## 6. Database
 
-Raised 2026-10-01, before Phase A. Both are now settled (A1, A2).
+### How the design questions started (2026-10-01)
+- The feed mixes four kinds of post, and they don't all have the same information:
 
-**Four content types with different shapes**
-| Type | Body text | Media URL | Original source | Engagement data |
+| Kind of post | Has article text | Has an image or video | Links to an original | Has views/likes |
 |---|---|---|---|---|
-| RSS article | Yes (except Reductress) | No | Yes — must display | No |
-| LLM article | Yes | No | No | No |
-| YouTube video | No | Yes | Yes — must display | Yes |
+| RSS article | Yes (except Reductress) | No | Yes | No |
+| AI-written article | Yes | No | No | No |
+| YouTube video | No | Yes | Yes | Yes |
 | AI image | No | Yes | No | No |
 
-Options were: one table with nullable columns (chosen — A1), a table per type (clean, but paginating a mixed feed across tables is painful), or shared columns plus a JSON column for extras.
+- That raised two questions: how to store four different shapes in a database (answered by A1), and how to sort a feed when only videos have popularity numbers (answered by A2).
 
-**What is `score` when most posts have no engagement data?** Options were: sort by recency (tried, rejected — see LESSONS), score by on-site engagement (fair, but an empty site has no signal), or interleave by source (chosen, as `feed_position` — A2).
+### A1 — One table for all posts (decided 2026-10-02)
+- **The options were:**
+  - One table, with columns left empty when they don't apply. **(Chosen.)**
+  - A separate table for each kind of post.
+  - One table with the shared columns, plus one column holding the extra information in JSON format.
+- **Why one table won:**
+  - The website's main question is always "give me the next 20 posts, of any kind, in feed order."
+  - With one table, that's a single simple query.
+  - With separate tables, every page load would have to combine several tables and sort them together, which is much more complicated.
+- **What we measured first:** RSS posts and YouTube posts share 8 columns. YouTube adds 5 of its own. RSS adds none. So the amount of empty space is small.
+- **The cost:** the database can't easily enforce rules that apply to only one kind of post, such as "every video must have a `video_id`." (See "Columns" below.)
+- **The CSC343 link:** this is called the "nulls approach" to subclasses (textbook §4.1.11). The course skips this section, but it's the standard way to store several related kinds of thing in one table.
 
-**Why Postgres over Firestore** (architecture, 2026-09): same SQL model as SQLite, `LIMIT/OFFSET` maps directly onto infinite scroll, and Firebase's main advantage (no backend) doesn't apply with FastAPI planned.
+### A2 — How the feed is ordered (decided 2026-10-07)
+- **The first idea was to sort by date, newest first.** It's simple, and it's how Instagram works.
+- **We measured it, and it failed.** RSS articles are a few days old, but YouTube search returns videos that are 1 to 3 years old. Sorted by date, all 10 videos landed at positions 58 to 67, the very bottom of the feed. (LESSONS → "Sorting the feed by `published_at`".)
+- **A popularity score didn't work either.** Only YouTube videos come with numbers (views, likes). Articles have none, so there's nothing to compare them by.
+- **Ranking by likes on our own site** would be fair to every source, but a brand-new site has no likes yet, so it would give no ordering at all.
+- **The chosen approach** is to mix the sources deliberately (see "Feed ordering" below) and store each post's position in a `feed_position` column.
+- **Why the position is stored instead of calculated on each request:**
+  - Infinite scroll loads the feed one page at a time, so the order has to stay the same between page 1 and page 2.
+  - If the posts were shuffled again on every request (for example with SQL's `ORDER BY random()`), page 2 would repeat some posts from page 1 and skip others.
 
-## 6. Timeline estimate
+### A3 — Category tags are not stored (decided 2026-10-07)
+- The original plan stored each article's tags in a `categories` column.
+- Measurements showed the tags weren't useful for anything:
+  - 89% of RSS tags and 95% of YouTube tags were used exactly once.
+  - Across all sources, only 1 tag out of 266 appeared on more than one site.
+  - Some tags were junk, for example The Onion's print issue number (`Vol 62: Issue 39`).
+- Not storing them loses nothing, because they're still in the raw JSON files.
+- Dropping them doesn't save any YouTube quota, because they arrive in the same response as the data we do keep.
 
-Logged 2026-09-18 (pre-pivot): ~3–6 focused days for v1. Biggest risk: deployment, not coding — still true. The pivot removed Reddit OAuth but added LLM/image-gen integration; revisit once those APIs are chosen.
+### A4 — The primary key (decided 2026-11-14)
+- **What a primary key is:** the column that identifies each row. No two rows can share a value, it can never be empty, and it should never change. Anything that needs to point at a specific post uses it. For example, the API might ask for "post #42", and a future `likes` table would record "this like belongs to post #42".
+- **Natural key or surrogate key?**
+  - A **natural key** is a value the data already has. For posts, that's the `url`, since every article has its own.
+  - A **surrogate key** is a new number made up purely to identify rows, with no other meaning (1, 2, 3…).
+  - We chose a surrogate key, `id`.
+- **Why not use the `url`, even though it's unique:**
+  - Future tables will copy the post's key into every one of their rows. Copying a short number is better than copying a 100-character web address.
+  - Websites sometimes change their addresses, for example by renaming a page. A primary key must never change, because everything pointing at it would break.
+  - AI-generated posts have no `url` at all.
+  - So `url` still has to be unique (that's A5), but it isn't the primary key. Uniqueness and identity are two different jobs.
+- **Why `BIGSERIAL`:**
+  - `SERIAL` and `BIGSERIAL` both mean "a number that Postgres fills in automatically, counting up."
+  - `SERIAL` goes up to about 2.1 billion. `BIGSERIAL` goes up to about 9 quintillion and costs 4 extra bytes per row.
+  - Making the key bigger later, after other tables point at it, means changing all of those tables too. Choosing the big one now costs nothing.
+  - (`BIGSERIAL` is Postgres shorthand. Standard SQL writes the same thing as `BIGINT GENERATED ALWAYS AS IDENTITY`.)
+- **Why not a UUID:**
+  - A **UUID** is a long random identifier, like `a3f1c9e2-7b4d-4e8a-9c21-5f0d3b6e8a17`. It's so random that separate computers can create them without ever producing the same one.
+  - That's useful when many computers create rows at the same time without coordinating, or when you want to hide how many rows exist (an address like `/posts/42` hints that there are about 42 posts).
+  - Neither applies here. We have one script writing to one database, and the feed shows every post publicly anyway.
 
-## 7. Future ideas (v2+)
+### A5 — No duplicate posts (decided 2026-11-14)
+- **The problem:**
+  - An RSS feed always shows the site's latest 10 or so articles. Each new article pushes the oldest one off the list.
+  - So each time ingestion runs, most of the articles are ones we already have.
+  - For example: on Monday we store articles 1 to 10. On Tuesday the feed shows articles 3 to 12, and without a rule we'd store articles 3 to 10 a second time.
+  - The `id` from A4 doesn't help, because each copy would get a new `id`. The database would see them as different posts.
+- **Part 1, `UNIQUE (url)`:** a rule on the table saying no two rows can have the same `url`. The database refuses to store a duplicate.
+- **Part 2, `ON CONFLICT (url) DO NOTHING`:** added to the insert statement. When a post's `url` is already in the table, skip it quietly.
+- **Why both parts are needed:**
+  - `UNIQUE` on its own refuses the duplicate by raising an **error**.
+  - The insert script runs all its inserts inside one **transaction**: a group of database changes that are saved together or not at all. Once any statement in a transaction fails, Postgres refuses everything else in it.
+  - So without `ON CONFLICT`, the first old article would cause an error, and the genuinely new articles after it wouldn't be saved either.
+  - `ON CONFLICT DO NOTHING` turns that error into a quiet skip.
+  - `ON CONFLICT (url)` also depends on the `UNIQUE` rule existing, because that rule is what defines a "conflict".
+- **The result:** running the script once or ten times leaves the database in the same state, with each article stored exactly once. The technical word for this is **idempotent**.
+- **Why the rule lives in the database rather than in the Python code:**
+  - **Every writer follows it.** Today one script writes posts. Later there will be a YouTube script, an AI generation job, and maybe a test insert typed by hand into Supabase. A rule on the table covers all of them, including ones not written yet. A check in Python only covers the scripts that remember to include it.
+  - **No timing gap.** Checking in Python means two steps: "Does this url exist?" and then "Insert it." If two runs overlap, both can check before either inserts, and both insert the same post. This is called a **race condition**. The database does the check and the insert in one step, so it can't happen.
+  - **It's fast.** `UNIQUE` makes Postgres build an **index** on `url` (a sorted lookup that finds a value almost instantly), so checking for a duplicate stays fast however big the table gets.
+  - **The data outlives the code.** Scripts get rewritten many times, but the database stays. A rule in the database is a guarantee. A rule in code is only a promise that every version of every script keeps it.
+- **What the database can't catch:**
+  - The database can only check whether two values are exactly equal.
+  - Two different uploads of the same meme have different addresses, so both get in.
+  - Catching that kind of duplicate needs judgment ("are these two images basically the same?"), which belongs in code. A smarter, AI-based duplicate checker is planned for later (§8).
+- **Other limits we accepted:**
+  - Posts with no `url` (AI-generated ones) aren't checked at all. Postgres allows any number of empty (NULL) values in a `UNIQUE` column, because NULL means "unknown", and two unknowns aren't considered equal.
+  - If a website edits an article after we've stored it, we keep the version we fetched first. This was judged too minor to handle.
+  - Checked on 2026-11-18: none of the current RSS addresses include tracking codes like `?utm_source=...`. Those would have made one article look like two different addresses.
 
-Explored, not committed to:
-- **RAG-powered semantic search** (best fit) — embed post text, store in a vector DB (e.g. Chroma), search by meaning. ~1–2 extra days.
-- **AI dedup tool** — catch semantic duplicates (same meme or image from different sources) that `UNIQUE (url)` can't.
-- **Agent for topic discovery** — decides what satire topics to generate each week. Needs guardrails.
-- **Prompt engineering (evals, versioning, A/B tests)** — directly relevant once the LLM is chosen, to compare prompts for funniness.
-- **Fine-tuning (LoRA/QLoRA/PEFT)** — weakest fit; needs a labeled "what's funny" dataset and GPUs. Skipping.
+### A6 — How Python talks to the database (decided 2026-11-15)
+- **The basic idea:** Python and the database are separate programs, and in our case the database is on another computer (Supabase's server). Python needs a library that can connect to it, send it SQL, and turn the results back into Python values.
+- **The three options:**
+  - **`psycopg` with plain SQL:** you write real SQL as a text string and hand it over. What you write is exactly what runs. **(Chosen.)**
+  - **`supabase-py`:** Supabase's own library. Instead of SQL, you chain Python commands like `.table("posts").select("*")`. It doesn't talk to Postgres directly; it sends web requests to Supabase, which turns them into SQL.
+  - **An ORM, such as SQLAlchemy:** an **ORM** (Object-Relational Mapper) lets you describe tables as Python classes, and it writes the SQL for you.
+- **Why `psycopg` won:**
+  - You write the same SQL you're learning in CSC343. The other two options hide it.
+  - It works with any Postgres database. If we ever leave Supabase, we only change the `DATABASE_URL` setting and no code. With `supabase-py`, every database call in the project would need rewriting.
+  - It's one small library to learn. An ORM is a large extra framework.
+  - The downside is a little more code to write yourself, such as opening the connection and saving changes. At our size that's a few lines, and it's worth understanding.
+- **Why `%s` placeholders, never f-strings:**
+  - ✅ `cur.execute("INSERT INTO posts (title) VALUES (%s)", (title,))` sends the SQL and the value separately.
+  - ❌ `cur.execute(f"INSERT INTO posts (title) VALUES ('{title}')")` pastes the value into the SQL text.
+  - Article titles come from the internet. A title containing an apostrophe would break the second version. Worse, a deliberately crafted title could contain SQL of its own, which the database would run. This attack is called **SQL injection**.
+  - With placeholders, the value can never be treated as SQL, so the attack is impossible.
+  - Building the *list of column names* with an f-string is fine, as the reference insert script does, because we write those names ourselves. The rule is really "never put **data** into the SQL text."
+- **Version note:** use `psycopg` (version 3), not the older `psycopg2`. Older tutorials and Supabase's sample code use `psycopg2`. The SQL is identical; only a few connection details differ.
+
+### Where Supabase fits, given we chose psycopg
+- **psycopg is how Python talks to the database. Supabase is where the database lives.**
+- Postgres has to be running on some computer at all times, waiting for queries. psycopg is only the library our scripts use to reach it.
+- We could run Postgres on a laptop for practice, but a public website needs the database reachable at all times, including when the laptop is closed.
+- Supabase runs that server for us, gives us a connection address, and provides a website (the dashboard) with a SQL editor for looking at the data.
+
+### Feed ordering in detail (decided 2026-10-07)
+- **The rule:** posts are mixed randomly, with no more than 4 in a row from the same kind of source. Within those limits the mix is random, for example 2 articles, then 1 video, then 1 article.
+- **Why it runs in Python and not in SQL:** "no more than 4 in a row" depends on what has already been placed. That's step-by-step logic, which SQL handles badly. This is a real case of SQL being the wrong tool.
+- **Why it runs on the database and not on the JSON files:** the JSON files only contain the latest download. The database contains everything collected so far, and the whole feed needs mixing.
+- **Why every position is recalculated on each run:** it's instant at our size, and it means the mixing algorithm can be adjusted at any time without downloading anything.
+- **The ratio requirement:** for there to never be more than 4 articles in a row, at least 1 post in 5 must be a video, which is 20%. With 57 articles and 10 videos it was only 15%: the 15 groups of articles needed 14 videos between them, but only 10 existed, so the last 13 articles would have ended up in one long unbroken run. Raising YouTube to 30 videos fixed this.
+- **Still to design:** what the algorithm should do when one source runs out. Running out gracefully is fine, but it should be a deliberate choice.
+- **A known rough edge:** if the feed is reshuffled while someone is scrolling, their next page comes from the new order, so they might see a repeat or miss a post. This is acceptable because reshuffles happen only every few hours. Revisit it if it becomes noticeable.
+- **How pages are loaded:**
+  - `ORDER BY feed_position LIMIT 20 OFFSET (page - 1) * 20`
+  - `LIMIT 20` means "return at most 20 rows", and `OFFSET 40` means "skip the first 40 first."
+  - `OFFSET` gets slower on huge tables, because the database still walks past every skipped row. At our size that doesn't matter.
+  - The alternative, **cursor pagination** ("give me the 20 posts after position 340"), scales better, but it would change how the website asks for pages. So we only switch if it's ever needed.
+
+### Columns in detail (decided 2026-11-18)
+
+**Which columns must have a value (`NOT NULL`):**
+- **`NOT NULL`** means every row must have a value in that column. The database rejects any post that leaves it empty.
+- **NULL** is the database's way of saying "no value here."
+- Because all kinds of post share one table (A1), every row has every column, even ones that don't apply to it.
+- So a column can only be `NOT NULL` if every kind of post has that value.
+- Example: `type`. Every post is either text, a video or an image, so every row has a `type`. It's `NOT NULL`.
+- Example: `video_id`. Videos have one, but articles don't. If it were `NOT NULL`, every article would be rejected. It must allow NULL.
+- A useful pattern: values that **our own code** always sets (`type`, `source_type`, `source`) can be `NOT NULL`. Values that depend on what a website happens to provide should allow NULL.
+
+**Why `type` and `source_type` are separate columns:**
+- `source_type` records **where** a post came from: `rss`, `youtube` or `llm`. It's used to credit the source and by the mixing rule.
+- `type` records **what** a post is: `text`, `video` or `image`. It tells the website which card design to use.
+- Today they always match (RSS is always text, YouTube is always video).
+- They stop matching once the AI produces both text and images. Both will be `llm`, but with different `type`s.
+- Neither value comes from the websites themselves. Our normalize functions write them (for example `"type": "text"` in `fetch_rss.py`), which is why they can safely be `NOT NULL`.
+
+**Why `title` allows NULL:**
+- My first suggestion was `NOT NULL`, because every RSS article and YouTube video has a title.
+- The counter-argument (yours) was that images, like Instagram photos, often have no caption. Since images share the table, `title` has to allow NULL.
+- A missing title **is** a bug for text posts, though, since an article without a headline is broken. So a rule was added for that case only (see "The title rule" below).
+- This means the website needs a card design for posts with no title.
+
+**Why `published_at`, `fetched_at` and `feed_position` exist:**
+- **`feed_position`** is essential. It is the feed order (see A2). Without it there's no stable way to load the feed page by page.
+- **`fetched_at`** records when our script saved each post.
+  - No current feature uses it, but it answers questions that will come up: "What did last night's run add?", "Has the Hard Times feed stopped working?", "Delete posts older than 3 months."
+  - It must be recorded at the moment of saving, because nothing else records that time. If the column were added later, every existing post would have no value, permanently.
+  - **`DEFAULT now()`** makes the database fill it in automatically with the current time whenever an insert doesn't provide it, so no script can forget it.
+- **`published_at`** is the date the original website published the post.
+  - It's only used for display, such as "2 days ago" on a card. It's not used for ordering (see A2).
+  - It's the most optional of the three. It's kept because the scripts already extract it, so storing it costs nothing, and once an article drops out of a feed its date can't be fetched again.
+
+**Why missing values are NULL and never `""`:**
+- To the database, an empty string `""` is a real value, not "nothing."
+- Two posts with `url = ""` would count as duplicates under `UNIQUE (url)`, and `ON CONFLICT DO NOTHING` would silently drop the second one.
+- A title of `""` would pass the "text posts need a title" rule, because `""` isn't NULL.
+- Our normalize functions currently use `""` for missing values (for example `entry.get("link", "")`), so the insert script converts them to `None`, which psycopg stores as NULL.
+- On 2026-11-18, 10 RSS articles and 15 videos had `body = ""`.
+- Full story: LESSONS → "`""` vs NULL under a UNIQUE constraint".
+
+**The title rule:**
+- It's written as `CONSTRAINT text_posts_have_title CHECK (type <> 'text' OR title IS NOT NULL)`.
+- A **CHECK constraint** is a rule every row must pass. If a row breaks it, the database refuses to store it.
+- It's written at the bottom of the table definition (a "table-level" constraint) because it involves two columns.
+- Read it as: "either this isn't a text post, or it has a title."
+  - A video or image passes automatically, because it isn't a text post.
+  - A text post passes only if its title isn't NULL.
+- "If A then B" is written in SQL as "not A, or B", which is why it uses `OR`.
+- Giving it a name means that if it's ever broken, the error message says `text_posts_have_title` instead of a meaningless automatic name.
+
+**Other column details:**
+- **`TIMESTAMPTZ`** means a date and time *with* a time zone. Our feeds come from Australia, the US and elsewhere, so a time without a zone would be ambiguous.
+- **`BIGINT`** is used for view, like and comment counts, because popular videos can pass 2.1 billion views, which is the limit of a normal `INTEGER`.
+- The allowed values of `type` and `source_type` are enforced by CHECK constraints, so a typo like `'vidoe'` is rejected instead of creating a post the website can't display.
+- There's an **index** on `feed_position` so that "give me the next 20 posts in order" stays fast as the table grows. `url` gets an index automatically because it's `UNIQUE`.
+- An optional rule was discussed but not added: "if `source_type` is `youtube`, then `video_id` must not be NULL." It's the same kind of CHECK as the title rule, and could be added later.
+
+### Supabase setup in detail (Phase B, 2026-11-15)
+- **Connection options in the Supabase dashboard** (Connect → Direct):
+  - **Direct connection** often only works over **IPv6**, a newer kind of internet address that many home and university networks don't support yet. It fails with a vague "can't connect" error.
+  - **Transaction pooler** is designed for short-lived cloud functions, and doesn't support some features psycopg uses.
+  - **Session pooler** works on any network. **(Chosen.)** A **connection pooler** is a middleman server that shares a few real database connections between many programs.
+  - The Session pooler address contains `pooler.supabase.com` and uses port `5432`.
+- **The password:**
+  - It's part of the connection address, which is written like a web address. Symbols like `@`, `#`, `/` and `?` have special meanings in web addresses and break it in confusing ways. So the password uses only letters and numbers.
+  - Supabase stores the password in a form it can't show you again. You can only reset it (Project Settings → Database).
+  - When copying Supabase's template, remove the square brackets around `[YOUR-PASSWORD]`. They mark the spot to fill in, and aren't part of the address. (LESSONS → "`[ ]` left around the Supabase password".)
+- **The region:**
+  - The project ended up in `eu-west-1`, which is Ireland.
+  - Each request travels across the Atlantic and back, adding about 80–100 milliseconds compared with a Canadian server.
+  - Supabase can't move a project to another region, so switching means creating a new project and moving the data. That was cheap while the database was empty.
+  - We chose to keep Ireland (2026-11-18). The delay is too small to notice in scripts, and may only matter later if the backend runs several queries per page load.
+- **`.env` and environment variables:**
+  - The connection address is stored in `.env` as `DATABASE_URL`. `.env` is listed in `.gitignore`, so it's never uploaded to GitHub.
+  - An **environment variable** is a named setting that a terminal keeps in memory and passes to every program started from it.
+  - VS Code can copy `.env` into a terminal's environment variables when the terminal opens. Editing `.env` afterwards doesn't update that terminal, and `load_dotenv()` doesn't overwrite a variable that's already set. That's why you open a new terminal after editing `.env`, or use `load_dotenv(override=True)`. (LESSONS → "Terminal kept a stale `DATABASE_URL`".)
+- **Pausing:** Supabase pauses free projects after about a week without activity. Nothing is deleted; the database just doesn't respond until you click **Restore** in the dashboard. Since this project is worked on in bursts, expect that sometimes.
+- **Testing:** `helloworld.py` connects and runs `SELECT version();`. If it prints something like `PostgreSQL 17.x`, the connection works.
+
+### Phase C — why the schema is a file
+- A **schema** is the definition of a database's tables: their columns, types and rules.
+- It's saved in `schema.sql` in the project, rather than only typed into Supabase's website, because:
+  - It's saved in Git, so changes can be reviewed and undone.
+  - The table can be rebuilt from scratch at any time, on Supabase or any other Postgres server.
+
+### Phase D — the insert script in detail
+- **What it does:** reads both normalized JSON files and saves every post into `posts`.
+- **Why `""` is converted to `None` first:** see "Why missing values are NULL" above.
+- **Why it checks `value == ""` and not `not value`:** in Python, `not value` is also true for `0`. Using it would turn a video's comment count of 0 into NULL, but 0 is a real count.
+- **Why it doesn't send `id`, `fetched_at` or `feed_position`:** Postgres fills in `id` and `fetched_at` itself, and the reshuffle step sets `feed_position` later.
+- **Why it uses `.get()` for each column:** RSS posts don't have the YouTube keys (`video_id` and so on). `.get()` returns `None` for a missing key, which becomes NULL in the database.
+- **How it reports what happened:** after each insert, `cur.rowcount` is 1 if the post was added and 0 if `ON CONFLICT` skipped it. Adding these up gives the number of new posts.
+- **Why the `with` block matters:** `with psycopg.connect(...) as conn:` saves (commits) all the inserts together when the block finishes without an error. If anything fails partway through, nothing is saved. This is the transaction idea in practice.
+- **Why bad posts are filtered out in Python first (decided 2026-11-18):**
+  - `ON CONFLICT DO NOTHING` only handles duplicate `url`s.
+  - A post that breaks a **different** rule, such as the title rule, causes an error.
+  - Inside a transaction, one error stops everything after it, so one bad post would stop the whole batch from being saved.
+  - Filtering first means bad posts are skipped with a printed message, and the database rule only acts as a backup.
+  - The alternative was to catch each error separately. That needs **savepoints** (a way to undo just part of a transaction), which is more machinery than this needs.
+- **Why `published_at` doesn't need converting:** it's stored in the JSON as text in a standard format, like `"2025-06-30T17:43:32Z"`. Postgres understands that format and converts it to a `TIMESTAMPTZ` itself.
+
+### Phase E — why these checks
+- **The row count should equal the number of posts in the files (87).** If it's lower, some posts were skipped or dropped, and the script's report should explain which.
+- **Running the script a second time should add 0 posts.** This is the real test of A5: every post is already there, so every insert should be skipped.
+- **`published_at` should come back as a date, not text.** This confirms Postgres understood the date format.
+
+## 7. Project history
+
+- **2026-09-18:** planned as an aggregator of existing content from Reddit, Instagram, TikTok and Facebook.
+- **2026-09-19:** switched to generating content with AI, after every major platform turned out to block access (§4). YouTube was kept for video.
+- **2026-09-23:** added RSS, after confirming it isn't blocked like the platforms. Decided to do all three kinds of text post. Wrote the content policy. Researched RSS sources.
+- **2026-10-01:** RSS fetching working, in two stages. Drafted the database plan.
+- **2026-10-02 to 10-07:** decided A1 to A3 and the feed ordering rule.
+- **2026-11-14:** returned after about 5 weeks and found the chat history had been deleted automatically. Set up Git and GitHub. Decided A4 and A5.
+- **2026-11-15:** decided A6. Connected to Supabase. Added Instagram and web images to the plan. Split the old build log into REFERENCE, LESSONS and NOTES.
+- **2026-11-18:** kept the Ireland region. Wrote and ran `schema.sql`. Chose to filter bad posts in Python. Rewrote REFERENCE and NOTES so REFERENCE holds the one-line decisions and NOTES holds the full context.
+
+## 8. Future ideas
+
+These were explored out of interest. None are part of the first version.
+- **Search by meaning (RAG-style semantic search):** convert each post's text into an **embedding** (a list of numbers representing its meaning), store those in a vector database such as Chroma, and let visitors search by meaning rather than exact words. This is the best fit of these ideas, at roughly 1–2 extra days.
+- **An AI duplicate checker:** catch the same meme or image arriving from different sources, which `UNIQUE (url)` can't detect (see A5).
+- **An AI agent that picks topics:** a program that decides what satire topics to generate each week. It would need careful limits.
+- **Prompt testing:** once an LLM is chosen, compare different instructions (prompts) to see which produce the funniest results, and keep track of versions. This is directly relevant once AI generation is built.
+- **Fine-tuning a model:** training a model on examples of what's funny. This is the weakest fit, because it needs a large labeled dataset and expensive hardware. Skipped.
+
+## 9. Timeline estimate
+
+- Written on 2026-09-18, before the switch to AI generation: about 3 to 6 focused days for the first version.
+- The biggest risk was judged to be putting the site online (deployment), not writing the code. That still seems true.
+- Switching to AI generation removed the work of connecting to Reddit, but added the work of connecting to AI services. Revisit the estimate once those services are chosen.
 
 ---
 
 ## Glossary
 
-- **API** — a defined way for one program to ask another for data, instead of scraping its web pages.
-- **App Review (Meta/TikTok)** — manual approval required before API access beyond your own test account; often 2–4+ weeks, sometimes restricted to certain applicant types.
-- **Candidate key** — a column (or set) whose values uniquely identify a row. A table can have several; one is chosen as the primary key, the others are declared `UNIQUE`. `url` is a candidate key for `posts`.
-- **CHECK constraint** — a rule each row must satisfy, e.g. `CHECK (type IN ('text','video','image'))`. A violating INSERT fails with an error. Column-level if it involves one column; table-level (written after the columns, optionally named with `CONSTRAINT name`) if it involves several. "If A then B" is written `NOT A OR B`.
-- **Connection pooler** — a middleman server that shares a few real database connections among many clients. Supabase's *Session pooler* also works on IPv4 networks, unlike its direct connection.
-- **cron job** — a task scheduled to run automatically at set times (e.g. ingestion every few hours).
-- **Environment variable** — a named setting held in a terminal/process's memory and inherited by every program started from it. `.env` files are one way to load them; a terminal can also already hold one, and `load_dotenv()` won't overwrite it by default.
-- **FastAPI** — Python framework for the backend: handles requests like `GET /posts?page=2`, queries the DB, returns JSON.
-- **Glob pattern** — wildcard syntax for matching file names (`*`, `?`, `[abc]`). Used by `.gitignore`. Escape special characters with `\` to mean them literally.
-- **Idempotent** — running an operation once or many times leaves the same result. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
-- **Index** — a sorted lookup structure the database keeps so it can find rows fast. `UNIQUE` and `PRIMARY KEY` create one automatically.
-- **NULL** — SQL's marker for "no value / unknown". Not the same as `""` or `0`. Comparisons with NULL are never true (`NULL = NULL` isn't true), so `UNIQUE` allows many NULLs; test for it with `IS NULL`, not `= NULL`. psycopg converts Python `None` to NULL.
-- **Normalization (data)** — converting differently-shaped input into one consistent shape. (Not the same as *database* normalization in CSC343.)
-- **ORM** — Object-Relational Mapper (e.g. SQLAlchemy): Python classes stand in for tables, and the library writes the SQL.
-- **Primary key** — the column chosen as each row's official identifier. Must be unique, never NULL, and should never change.
-- **Race condition** — a bug where the outcome depends on the timing of two overlapping operations, e.g. two runs both checking "does this URL exist?" before either inserts.
-- **SQL injection** — an attack where data (e.g. an article title) is built into a SQL string and gets run as SQL. Prevented by passing values separately with `%s` placeholders.
-- **Surrogate key** — a made-up identifier with no real-world meaning (e.g. `id BIGSERIAL`), as opposed to a *natural key* taken from the data (e.g. `url`).
-- **Satire vs disinformation** — satire is intentional, comedic fake content (this project); disinformation is fake content presented as real to deceive (not this project). Why everything is clearly labeled.
-- **Transaction** — a group of database changes that succeed or fail together. After an error inside one, Postgres rejects further statements until it's rolled back.
-- **UUID** — a 128-bit random identifier (`a3f1c9e2-7b4d-...`) that can be generated anywhere without coordination. Useful for distributed systems; not needed here.
-- **Virtual environment (venv)** — a project-local copy of Python and its packages, so projects don't interfere. Tied to the folder it was created in.
+- **API:** a defined way for one program to ask another for data, instead of reading its web pages.
+- **App Review (Meta/TikTok):** a manual approval process required before an app can use a platform's API beyond the developer's own test account. It often takes 2–4 weeks or more.
+- **Cache:** a saved copy of an expensive result, reused instead of repeated.
+- **Candidate key:** a column whose values uniquely identify each row. A table can have several. One is chosen as the primary key, and the others are marked `UNIQUE`. `url` is a candidate key for `posts`.
+- **CHECK constraint:** a rule every row must pass, such as `CHECK (type IN ('text','video','image'))`. An insert that breaks it fails with an error. It's written on one column if it involves only that column, or at the bottom of the table if it involves several. "If A then B" is written as `NOT A OR B`.
+- **Connection pooler:** a middleman server that shares a few real database connections between many programs. Supabase's Session pooler also works on networks without IPv6.
+- **Cron job:** a task a server runs automatically at set times, such as every few hours.
+- **Cursor pagination:** loading pages by asking for "the 20 items after this one" instead of "skip the first N." It scales better than `OFFSET`.
+- **Embedding:** a list of numbers that represents the meaning of a piece of text, so texts with similar meanings have similar numbers.
+- **Encoding:** the rule for turning characters into bytes in a file. UTF-8 handles every character; Windows' older default, cp1252, doesn't.
+- **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
+- **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
+- **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
+- **Header:** extra information sent along with a web request, such as the User-Agent.
+- **Idempotent:** an operation that leaves the same result whether it runs once or many times. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
+- **Index:** a sorted lookup the database keeps so it can find rows quickly. `UNIQUE` and `PRIMARY KEY` create one automatically.
+- **IPv6:** a newer kind of internet address. Many home and university networks still only support the older IPv4.
+- **JSON:** a simple text format for data, readable by both Python and JavaScript.
+- **LLM:** large language model, an AI that reads and writes text, such as Claude or GPT.
+- **Natural key:** an identifier taken from the data itself, such as a `url`. Compare surrogate key.
+- **NoSQL:** databases that don't use SQL tables, such as Firestore.
+- **NULL:** SQL's marker for "no value." It's not the same as `""` or `0`. NULL is never equal to anything, even another NULL, which is why `UNIQUE` allows many NULLs. Test for it with `IS NULL`, not `= NULL`. psycopg turns Python's `None` into NULL.
+- **Normalization (data):** converting data from many differently formatted sources into one consistent shape. Not the same as database normalization in CSC343.
+- **ORM:** Object-Relational Mapper, such as SQLAlchemy. Python classes stand in for tables, and the library writes the SQL.
+- **Primary key:** the column chosen as each row's official identifier. It must be unique, never empty, and should never change.
+- **Race condition:** a bug where the result depends on the timing of two overlapping operations, such as two runs both checking "does this url exist?" before either inserts.
+- **Redirect:** a website's response saying "this has moved, go here instead."
+- **RSS:** a format websites use to publish a list of their latest articles for programs to read.
+- **Satire vs disinformation:** satire is fake content meant to be funny, which everyone is meant to recognise as fake. Disinformation is fake content presented as real in order to deceive.
+- **Savepoint:** a marker inside a transaction that lets you undo back to that point without undoing the whole transaction.
+- **Schema:** the definition of a database's tables, columns, types and rules.
+- **SQL injection:** an attack where data (such as an article title) is pasted into SQL text and gets run as SQL. Prevented by passing values separately with `%s` placeholders.
+- **Surrogate key:** a made-up identifier with no other meaning, such as `id BIGSERIAL`. Compare natural key.
+- **Transaction:** a group of database changes that are saved together or not at all. After an error inside one, Postgres refuses further statements until it's undone (rolled back).
+- **User-Agent:** a header naming the program making a web request.
+- **UUID:** a long random identifier (such as `a3f1c9e2-7b4d-...`) that separate computers can generate without coordinating. Useful for systems with many writers; not needed here.
+- **Virtual environment (venv):** a project's own private copy of Python and its packages, so different projects don't interfere. It's tied to the folder it was created in.
