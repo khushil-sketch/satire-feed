@@ -33,7 +33,7 @@ Fix · Rule for next time · Concept
 | [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes |
 | [Git](#git) | `.gitignore`: quotes and `[ ]` · `.gitignore` doesn't untrack committed files |
 | [Data & sources](#data--sources) | Guessing feed URLs · "Three tiers" of content depth · ClickHole cruder than its headlines · Stale cache of normalized output · "Raw feed output can't be saved as JSON" |
-| [Database](#database) | ★ `""` vs NULL under a UNIQUE constraint |
+| [Database](#database) | ★ `""` vs NULL under a UNIQUE constraint · ★ Closing without committing silently discards every insert · psycopg calls savepoints "nested transactions" |
 | [Design decisions](#design-decisions) | ★ Sorting the feed by `published_at` · ★ Tag-based political filter · Content-policy rule too broad · YouTube share too low for the mixing rule |
 
 ---
@@ -160,6 +160,13 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ```
 Spaces inside a name are fine as-is.
 
+**It happened again on 2026-11-24.** `.gitignore` had the quoted lines back. It now lists the two files one by one, in the escaped form:
+```
+\[AI GEN\] fetch_rss.py
+\[AI GEN\] fetch_youtube.py
+```
+`[AI GEN] insert_posts.py` is deliberately **not** ignored.
+
 **Rule for next time**
 - `.gitignore` uses **glob patterns**, not shell syntax. `*`, `?`, `[ ]` and `!` are special; escape them with `\` to mean the literal character.
 - Check that a rule works: `git check-ignore -v "<filename>"` prints the matching rule, or nothing.
@@ -284,6 +291,87 @@ Combined with `ON CONFLICT (url) DO NOTHING` (A5), that duplicate isn't rejected
 - `ON CONFLICT DO NOTHING` makes data loss silent. After inserting, compare the row count to the item count (Phase E).
 
 **Concept** — NULL in SQL (three-valued logic: `NULL = NULL` is not true). See glossary.
+
+---
+
+### ★ Closing the connection without committing silently discards every insert
+`Gotcha · Database / psycopg · 2026-11-24` · criteria 1, 2, 4 — *caught in review before it happened*
+
+**Symptom (would have been)** — the script runs to the end with no error, but the `posts` table is still empty. Running it again shows the same thing.
+
+**What was actually wrong** — an early draft of `insert_posts.py` connected and closed like this:
+```python
+connection = psycopg.connect(DATABASE_URL)
+cur = connection.cursor()
+cur.executemany(sql, combined_items)
+connection.close()
+```
+- Every INSERT runs inside a **transaction**, and its changes stay **pending** until they're **committed** (made permanent).
+- psycopg doesn't commit on its own. `close()` only closes the connection.
+- When a connection closes with uncommitted changes, Postgres assumes something went wrong and **rolls them back**, which means it throws them away.
+
+**Why it's misleading**
+- No error appears at all, because closing a connection is a normal, successful action.
+- The sample code it was copied from **did** work. That sample used `with psycopg.connect(...) as conn:`, which commits automatically when the block ends. The commit was hidden, so dropping the `with` dropped the commit without any visible sign.
+
+**How we found it** — reviewing the draft before running it, and asking "where does this get saved?"
+
+**Fix** — either of these:
+
+| Option | Commit | Close |
+|---|---|---|
+| `with psycopg.connect(...) as conn:` (**used**) | automatic when the block ends without an error | automatic |
+| No `with` | call `connection.commit()` yourself, before `close()` | call `connection.close()` yourself |
+
+The final script also wraps the loop in `with conn.transaction():`, which commits when that block ends.
+
+**Rule for next time**
+- **Writes aren't saved until something commits them.** For every script that changes the database, be able to point at the line or block that commits.
+- Prefer `with` blocks for connections. They commit, roll back on error and close, even if the script crashes halfway.
+- After any write script, check the result in the database itself (Phase E): count the rows, don't just trust "no error".
+- This applies to almost every database library, not just psycopg. For example, Python's `sqlite3` behaves the same way.
+
+**Concept** — transactions, commit and rollback. See glossary.
+
+---
+
+### psycopg's docs never say "how to make a savepoint", because it calls them nested transactions
+`Gotcha · Database / psycopg · 2026-11-24` · criteria 2, 4, 5
+
+**Symptom** — we decided on a savepoint per post in Phase D, so one bad post would be skipped instead of stopping the whole insert. Reading psycopg's documentation gave no obvious way to create one. There's no "Savepoints" heading and no `savepoint()` method. The working code used `with conn.transaction():`, and it wasn't clear where that came from, because the original reference script never used it.
+
+**What was actually wrong** — nothing was missing. psycopg 3 doesn't have a separate savepoint command. It uses **one** method, `conn.transaction()`, and what it does depends on where it's written:
+- **Not inside another transaction block:** it starts a real transaction. It commits when the block ends normally and rolls back if an error comes out.
+- **Nested inside another one:** it creates a **savepoint**. If an error comes out, only that inner block's work is undone.
+
+The only place the docs say this is one sentence on the transactions page (https://www.psycopg.org/psycopg3/docs/basic/transactions.html, under "Transaction contexts"): nested blocks are implemented with `SAVEPOINT`.
+
+**Why it was misleading**
+- We were looking for the word "savepoint", and the docs organise this around the word "transaction".
+- The original reference script didn't need it. It relied on the **hidden** transaction that `with psycopg.connect(...)` creates, so `transaction()` appeared from nowhere when the plan changed.
+
+**How we found it** — by knowing the database concept first. `SAVEPOINT` is a standard SQL command. Searching the docs for the word "savepoint", rather than reading the headings, lands straight on that sentence.
+
+**Fix** — the shape used in `insert_posts.py`:
+```
+with psycopg.connect(...) as conn:
+    with conn.cursor() as cur:
+        with conn.transaction():            # outer: the real transaction, commits at the end
+            for post in posts:
+                try:
+                    with conn.transaction():  # inner: a savepoint, one per post
+                        cur.execute(sql, post)
+                except psycopg.errors.IntegrityError as e:
+                    print(...)                # this post was undone; carry on
+```
+The `try` must sit **outside** the inner `with`. The error has to leave the inner block first, because that's the moment psycopg rolls back to the savepoint. If the error is caught inside the inner block, psycopg never sees it and no rollback happens.
+
+**Rule for next time**
+- **Name the concept first, then search `<library> <concept>`**, or search the docs for the word itself. Don't expect a heading that matches your question.
+- Tutorial pages (`/basic/`) teach one idea at a time. Reference pages (`/api/`) list every method. Look in both.
+- When a library hides something (like `with connect` committing for you), find out what it's hiding. It'll come back the moment you need control over it.
+
+**Concept** — transactions, savepoints, commit and rollback. Under the hood, psycopg sends the plain SQL commands `SAVEPOINT name`, `ROLLBACK TO SAVEPOINT name` and `RELEASE SAVEPOINT name`. Before psycopg 3, people wrote these commands themselves. See glossary.
 
 ---
 

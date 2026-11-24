@@ -118,6 +118,8 @@ with psycopg.connect(DATABASE_URL) as conn:
 
                     # rowcount is 1 if the row went in, 0 if ON CONFLICT
                     # skipped it.
+
+                    # rowcount is a psycogp variable that becomes 1 if a Posts is successfully inserted.
                     if cur.rowcount == 1:
                         inserted = inserted + 1
                     else:

@@ -15,23 +15,22 @@ with open(NORMALIZED_RSS, "r", encoding="utf-8") as f:
     rss_items = json.load(f)
 
 ## STEP 1.5: Combine the two lists of items into a single list of dicts
-combined_items = youtube_items + rss_items
+all_posts = youtube_items + rss_items
 
 ## STEP 2: Clean the data and prepare for insertion into the database
 
 ## STEP 2.1: turn empty strings into NULL
-for dictionary_item in combined_items:
+for dictionary_item in all_posts:
     for k, v in dictionary_item.items():
         if v == "":
             dictionary_item[k] = None
 
-# Step 2.2: each DB column exsits as a key in the dict, so we can use the dict directly in the INSERT statement. The keys in the dict must match the column names in the database table.
-# missing: "video_id", "channel_id", "view_count", "like_count", "comment_count" are missing from the RSS items, but they are present in the YouTube items. The INSERT statement will handle this by inserting NULL for the missing values.
-# loop through dict and if key missing, add it, assign it None value
+# Step 2.2: "video_id", "channel_id", "view_count", "like_count", "comment_count" are missing from the RSS items, but they are present in the YouTube items. So for the RSS_items, we create empty keys for them or else INSERT 
+# will run into an error
 
 columns = ["type", "source_type", "source", "title", "url", "author", "body", "published_at", "video_id", "channel_id", "view_count", "like_count", "comment_count"]
 
-for dictionary_item in combined_items:
+for dictionary_item in all_posts:
     for column in columns:
         if column not in dictionary_item:
             dictionary_item[column] = None
@@ -44,12 +43,7 @@ load_dotenv()
 # Fetch variables
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-# Connect to the database
-connection = psycopg.connect(DATABASE_URL)
-
-cur = connection.cursor()
-
-# Structure of executemany: cur.executemany(sql, rows)
+# Structure of execut: cur.execute(sql, rows)
 # the SQL is INSERT (...) VALUES (...) and the rows is a list of dicts, where each dict is a row to be inserted.
 
 sql = """
@@ -58,15 +52,32 @@ sql = """
     ON CONFLICT (url) DO NOTHING
 """
 
+inserted = 0          # new rows added
+already_there = 0     # skipped by ON CONFLICT (url already in the table)
+rejected = 0 
+
 with psycopg.connect(DATABASE_URL) as conn:
     with conn.cursor() as cur:
-        for post in combined_items:
-            try:
-                cur.executemany(sql, combined_items)
-            
-  
+        with conn.transaction():
+            for post in all_posts:
+                try:
+                    with conn.transaction():
+                        cur.execute(sql, post)
+                
+                    if cur.rowcount == 1:
+                        inserted = inserted + 1
+                    else:
+                        already_there = already_there + 1
 
+                except psycopg.errors.IntegrityError as e:
+                    rejected = rejected + 1
+                    print(f"Rejected post from {post['source']}: {post['url']}")
+                    print(f"  Reason: {e}")
 
+print(f"Posts in files:   {len(all_posts)}")
+print(f"Inserted:         {inserted}")
+print(f"Already in table: {already_there}")
+print(f"Rejected:         {rejected}")
 
 
 

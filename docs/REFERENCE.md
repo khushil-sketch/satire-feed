@@ -198,7 +198,6 @@
 
 **Now**
 - [ ] Phase D: write the insert script
-- [ ] Add `"type": "text"` to the RSS normalize step in `fetch_rss.py`. RSS posts don't have a `type` yet, and the database requires one (found 2026-11-24).
 - [ ] Phase E: check it worked
 - [ ] Fix the warning about line 2 of `.env`
 
@@ -215,6 +214,7 @@
 - [ ] Recreate the venv, because its `pip.exe` points at the project's old folder (see LESSONS)
 
 **Done**
+- [x] Added `"type": "text"` to the RSS normalize step in `fetch_rss.py` (2026-11-24)
 - [x] Platform research, then switching to generated content plus RSS (Sept 2026)
 - [x] Content policy (2026-09-23)
 - [x] Choosing the RSS sources (2026-09-23 to 10-01)

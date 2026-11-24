@@ -493,24 +493,30 @@ These were explored out of interest. None are part of the first version.
 ## Glossary
 
 - **API:** a defined way for one program to ask another for data, instead of reading its web pages.
+- **Attribute vs method:** a method does something and is called with brackets (`cur.execute(...)`). An attribute is a stored value read without brackets (`cur.rowcount`).
 - **App Review (Meta/TikTok):** a manual approval process required before an app can use a platform's API beyond the developer's own test account. It often takes 2–4 weeks or more.
 - **Cache:** a saved copy of an expensive result, reused instead of repeated.
 - **Candidate key:** a column whose values uniquely identify each row. A table can have several. One is chosen as the primary key, and the others are marked `UNIQUE`. `url` is a candidate key for `posts`.
 - **CHECK constraint:** a rule every row must pass, such as `CHECK (type IN ('text','video','image'))`. An insert that breaks it fails with an error. It's written on one column if it involves only that column, or at the bottom of the table if it involves several. "If A then B" is written as `NOT A OR B`.
+- **Commit / rollback:** a commit makes a transaction's pending changes permanent. A rollback throws them away. Closing a psycopg connection without committing throws every insert away, with no error. A `with` block commits automatically when it ends normally.
 - **Connection pooler:** a middleman server that shares a few real database connections between many programs. Supabase's Session pooler also works on networks without IPv6.
 - **Cron job:** a task a server runs automatically at set times, such as every few hours.
 - **Cursor pagination:** loading pages by asking for "the 20 items after this one" instead of "skip the first N." It scales better than `OFFSET`.
+- **DataError vs IntegrityError (psycopg):** two families of database error. An **IntegrityError** means the value is fine but a table rule rejects it, for example a CHECK, NOT NULL, UNIQUE or foreign key failure. A **DataError** means the value itself is broken, for example a date Postgres can't read or a number too large for its column.
+- **DB-API (PEP 249):** the standard every Python database library follows, including psycopg and `sqlite3`. It's why they all have `connect`, `cursor`, `execute`, `fetchone` and `rowcount`.
 - **Embedding:** a list of numbers that represents the meaning of a piece of text, so texts with similar meanings have similar numbers.
 - **Encoding:** the rule for turning characters into bytes in a file. UTF-8 handles every character; Windows' older default, cp1252, doesn't.
 - **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
 - **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
 - **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
+- **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres hash indexes use the same idea.
 - **Header:** extra information sent along with a web request, such as the User-Agent.
 - **Idempotent:** an operation that leaves the same result whether it runs once or many times. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
 - **Index:** a sorted lookup the database keeps so it can find rows quickly. `UNIQUE` and `PRIMARY KEY` create one automatically.
 - **IPv6:** a newer kind of internet address. Many home and university networks still only support the older IPv4.
 - **JSON:** a simple text format for data, readable by both Python and JavaScript.
 - **LLM:** large language model, an AI that reads and writes text, such as Claude or GPT.
+- **Named placeholder:** a placeholder like `%(title)s`. psycopg fills it by looking up the key `"title"` in the dict you pass. Compare `%s`, which is filled by position from a tuple or list. A missing key raises `KeyError`.
 - **Natural key:** an identifier taken from the data itself, such as a `url`. Compare surrogate key.
 - **NoSQL:** databases that don't use SQL tables, such as Firestore.
 - **NULL:** SQL's marker for "no value." It's not the same as `""` or `0`. NULL is never equal to anything, even another NULL, which is why `UNIQUE` allows many NULLs. Test for it with `IS NULL`, not `= NULL`. psycopg turns Python's `None` into NULL.
@@ -521,11 +527,13 @@ These were explored out of interest. None are part of the first version.
 - **Redirect:** a website's response saying "this has moved, go here instead."
 - **RSS:** a format websites use to publish a list of their latest articles for programs to read.
 - **Satire vs disinformation:** satire is fake content meant to be funny, which everyone is meant to recognise as fake. Disinformation is fake content presented as real in order to deceive.
-- **Savepoint:** a marker inside a transaction that lets you undo back to that point without undoing the whole transaction.
+- **Savepoint:** a marker inside a transaction that lets you undo back to that point without undoing the whole transaction. In psycopg 3 you create one by nesting `with conn.transaction():` inside another. In plain SQL it's `SAVEPOINT name` / `ROLLBACK TO SAVEPOINT name` / `RELEASE SAVEPOINT name`.
+- **SQLSTATE:** the 5-character code Postgres attaches to every error. The first two characters give the family: `23` is integrity constraint violations, `22` is data exceptions. psycopg turns each family into a Python error class.
 - **Schema:** the definition of a database's tables, columns, types and rules.
 - **SQL injection:** an attack where data (such as an article title) is pasted into SQL text and gets run as SQL. Prevented by passing values separately with `%s` placeholders.
 - **Surrogate key:** a made-up identifier with no other meaning, such as `id BIGSERIAL`. Compare natural key.
-- **Transaction:** a group of database changes that are saved together or not at all. After an error inside one, Postgres refuses further statements until it's undone (rolled back).
+- **Transaction:** a group of database changes that are saved together or not at all. After an error inside one, Postgres refuses further statements until it's undone (rolled back). In psycopg 3, `with conn.transaction():` starts one explicitly. `with psycopg.connect(...)` also creates one, hidden.
+- **`rowcount`:** an attribute on a cursor that holds the number of rows the last `execute()` affected. For an INSERT with `ON CONFLICT DO NOTHING`, it's 1 if the row went in and 0 if it was skipped. It's `-1` when nothing applies.
 - **User-Agent:** a header naming the program making a web request.
 - **UUID:** a long random identifier (such as `a3f1c9e2-7b4d-...`) that separate computers can generate without coordinating. Useful for systems with many writers; not needed here.
 - **Virtual environment (venv):** a project's own private copy of Python and its packages, so different projects don't interfere. It's tied to the folder it was created in.
