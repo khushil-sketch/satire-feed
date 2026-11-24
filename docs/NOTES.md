@@ -437,7 +437,9 @@ FEEDS dict (source name -> url)
 - **Why `""` is converted to `None` first:** see "Why missing values are NULL" above.
 - **Why it checks `value == ""` and not `not value`:** in Python, `not value` is also true for `0`. Using it would turn a video's comment count of 0 into NULL, but 0 is a real count.
 - **Why it doesn't send `id`, `fetched_at` or `feed_position`:** Postgres fills in `id` and `fetched_at` itself, and the reshuffle step sets `feed_position` later.
-- **Why it uses `.get()` for each column:** RSS posts don't have the YouTube keys (`video_id` and so on). `.get()` returns `None` for a missing key, which becomes NULL in the database.
+- **Why it uses `.get()` for each column (original version, `%s` placeholders):** RSS posts don't have the YouTube keys (`video_id` and so on). `.get()` returns `None` for a missing key, which becomes NULL in the database.
+- **Changed 2026-11-24: named placeholders (`%(title)s`) instead of `%s`.** This matches the user's own script. psycopg looks each name up in the post's dict, so the dict is passed straight to `execute()`. But psycopg looks keys up strictly (like `post["video_id"]`), so a missing key raises `KeyError`. The cleaning step therefore loops over the column list and adds any missing key with `None`. Example: an RSS post gets `video_id: None` added before the insert.
+- **What a commit is:** inserts are pending until committed. Closing a connection without committing throws them all away, silently. A `with psycopg.connect(...)` block or a `with conn.transaction():` block commits automatically when it ends without an error.
 - **How it reports what happened:** after each insert, `cur.rowcount` is 1 if the post was added and 0 if `ON CONFLICT` skipped it. Adding these up gives the number of new posts.
 - **Why the `with` block matters:** `with psycopg.connect(...) as conn:` saves (commits) all the inserts together when the block finishes without an error. If anything fails partway through, nothing is saved. This is the transaction idea in practice.
 - **Why bad posts are filtered out in Python first (decided 2026-11-18):**
@@ -446,6 +448,13 @@ FEEDS dict (source name -> url)
   - Inside a transaction, one error stops everything after it, so one bad post would stop the whole batch from being saved.
   - Filtering first means bad posts are skipped with a printed message, and the database rule only acts as a backup.
   - The alternative was to catch each error separately. That needs **savepoints** (a way to undo just part of a transaction), which is more machinery than this needs.
+- **Changed 2026-11-24: a savepoint per post instead of filtering first.**
+  - What changed: the user found it "dumb for the whole operation to fail" over one bad post, and wanted the database to skip it and carry on.
+  - Why the old reasoning was wrong: in psycopg 3, a savepoint is only a few lines. You put a `with conn.transaction():` block inside the outer one. So "more machinery than this needs" overstated the cost.
+  - Why it's better: the filter in Python only catches rules we remember to copy into Python, such as the title rule. A savepoint catches **every** database rule, including the `type` CHECK, `NOT NULL`, and any rule added to `schema.sql` later. There's one source of truth, and that's the database.
+  - How it works: the script inserts posts one at a time. Each insert has its own savepoint. If that insert breaks a rule, Postgres undoes only that post, the script prints which post it was and why, and it moves on to the next. When the outer block ends, all the good posts are committed together.
+  - Example: posts 1–40 go in, post 41 is a text post with no title and gets rolled back to its savepoint, and posts 42–87 still go in. The result is 86 rows.
+  - Trade-off: `executemany` can't be used, because it sends all the rows as one operation. If one row fails there, the whole call fails. The loop has to call `cur.execute` once per post.
 - **Why `published_at` doesn't need converting:** it's stored in the JSON as text in a standard format, like `"2025-06-30T17:43:32Z"`. Postgres understands that format and converts it to a `TIMESTAMPTZ` itself.
 
 ### Phase E — why these checks

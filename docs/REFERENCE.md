@@ -182,7 +182,8 @@
 ### Phase D: insert script (next)
 - The script reads both normalized JSON files and inserts every post into `posts`.
 - It turns every `""` into `None` first, so the database stores NULL.
-- It skips posts that would break a database rule, and prints which ones it skipped.
+- It inserts posts one at a time, each inside its own **savepoint** (a marker that lets the script undo just one post without undoing the rest).
+- If a post breaks a database rule, only that post is undone. The script prints which post it was and carries on.
 - It doesn't send `id`, `fetched_at` or `feed_position`. The database or the reshuffle step fills those in.
 - A reference version is in `[AI GEN] insert_posts.py`. Write your own as `insert_posts.py`.
 
@@ -197,6 +198,7 @@
 
 **Now**
 - [ ] Phase D: write the insert script
+- [ ] Add `"type": "text"` to the RSS normalize step in `fetch_rss.py`. RSS posts don't have a `type` yet, and the database requires one (found 2026-11-24).
 - [ ] Phase E: check it worked
 - [ ] Fix the warning about line 2 of `.env`
 

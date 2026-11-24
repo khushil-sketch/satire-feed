@@ -1,20 +1,10 @@
-"""AI-generated reference implementation for RSS ingestion.
-
-Not the project's working script — this exists to compare against fetch_rss.py.
-
-Two stages, deliberately separated:
-  Stage 1  fetch each feed -> raw_rss_output.json         (cached; costs HTTP)
-  Stage 2  read that file  -> normalized_rss_output.json  (free; always re-runs)
-
-The split means editing normalize_entry costs nothing to re-run: stage 2 reads
-the cached raw file instead of making five more HTTP requests. No filtering yet.
-"""
-
 import json
 import os
 from datetime import datetime, timezone
 
+# feedparser is a third-party library that parses RSS and Atom feeds. It is used to fetch and parse the RSS feeds from various sources.
 import feedparser
+
 
 # Post-redirect URLs. Three of these 301'd when the original guesses were used,
 # so these are the final destinations — saves a round trip per fetch.
@@ -76,7 +66,8 @@ def fetch_raw_feed(source_name, url):
 
 
 # Looping through the FEEDs dictionary which contains the URL to all the websites, extracting the URLs and
-# passing it to the fetch_raw_feed function to get the data from the websites.
+# passing it to the fetch_raw_feed function to get the data from the websites and thne getting the RSS feed data and storing it 
+# in a dictionary keyed by the source name. Finally, the dictionary is serialized to a JSON file named raw_rss_output.json.
 def fetch_all_raw():
     """Fetch every feed into raw_rss_output.json, keyed by source name."""
     if os.path.exists(RAW_PATH):
@@ -90,6 +81,7 @@ def fetch_all_raw():
         print(f"fetching {source_name}...")
         raw_by_source[source_name] = fetch_raw_feed(source_name, url)
 
+    
     # encoding is explicit because Windows defaults to cp1252, which can't
     # represent the curly quotes and em dashes these feeds are full of.
     with open(RAW_PATH, "w", encoding="utf-8") as f:
@@ -141,11 +133,11 @@ def normalize_entry(entry, source_name):
     return {
         "source": source_name,
         "source_type": "rss",
+        "type": "text",
         # type is a SEPARATE dimension from source_type: source_type says where
         # it came from, type says what kind of content it is. They map 1:1 today,
         # but LLM generation will produce both text and image from one source.
         # React switches on type; attribution and filtering use source_type.
-        "type": "text",
         "title": entry.get("title", ""),
         # the above title code is equivalent to d.entries[0].title. entries is a list of dicts, and each dict has a title key (accessed using the .title notation because feedparser returns FeedParserDicts, which support dot access). The .get() method is used to avoid KeyError if the title key is missing.
         "url": entry.get("link", ""),

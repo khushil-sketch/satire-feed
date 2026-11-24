@@ -1,3 +1,5 @@
+
+## Sample Supabase Code ############################################################
 # file: main.py
 
 import psycopg
