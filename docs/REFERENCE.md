@@ -2,7 +2,9 @@
 
 ## How to use this file
 
-- This file is a **quick lookup of what's true right now**: every current decision, in one line each.
+- This file is a **quick lookup of what's true right now**. It holds two things, one line each:
+  - every current decision
+  - short explanations of how each part works, such as how the insert script handles a bad post
 - Each section ends with a link to the matching section of [NOTES.md](NOTES.md), which explains the reasoning, the options we rejected, and examples.
 - Mistakes and what they taught us are in [LESSONS.md](LESSONS.md).
 - Technical terms are explained the first time they appear. There's also a glossary at the end of NOTES.md.
@@ -13,7 +15,10 @@
 - ✅ The database is designed (decisions A1–A6 in §6).
 - ✅ The Supabase database is set up and Python can connect to it (Phase B).
 - ✅ The `posts` table has been created in Supabase from `schema.sql` (Phase C).
-- ➡️ **Next: Phase D, the insert script.** This is a Python script that copies the posts from the JSON files into the database (see §6).
+- 📊 Overall, the first version is about **30% done** (estimated 2026-11-27). The next milestone is a working feed on your own computer, at about 55–60% (see NOTES §9).
+- ✅ Phase D: `insert_posts.py` inserted all 87 posts (57 RSS and 30 YouTube) with none rejected. A second run inserted 0, which confirms the script is safe to rerun (2026-11-27).
+- ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
+- ➡️ **Next: commit to Git, then the reshuffle step** (§5, step 4). The reshuffle is a script that fills in `feed_position`.
 
 ## Contents
 1. [What the project is](#1-what-the-project-is)
@@ -113,7 +118,7 @@
 - The raw file is **cached**, meaning it's saved and reused instead of downloaded again each time.
 - **Step 2, normalize:** convert every post into the same simple format and save it to a `normalized_*.json` file.
 - Normalizing is needed because each website formats its feed differently.
-- **Step 3, insert:** copy the normalized posts into the database. This is Phase D, and it's next.
+- **Step 3, insert:** copy the normalized posts into the database. This is Phase D, done with `insert_posts.py`.
 - **Step 4, reshuffle:** decide the order posts appear in the feed. This isn't built yet.
 - All `*_output.json` files are excluded from Git, because the scripts can recreate them at any time.
 
@@ -166,6 +171,9 @@
 
 - The database rejects a text post that has no title. This rule is written in `schema.sql` as a **CHECK constraint** (a rule every row must pass).
 - The database rejects any `type` or `source_type` value that isn't in its allowed list.
+- `feed_position` has an **index** (a lookup structure that keeps sorting fast). It's created by its own `CREATE INDEX` line at the end of `schema.sql`, not in the column definition.
+- `id` and `url` also have indexes, which Postgres created automatically for `PRIMARY KEY` and `UNIQUE`. They let Postgres check for duplicates without reading every row.
+- Other columns have no index, because every index slows down inserts. Add one only when a query starts searching or sorting by that column.
 
 ### Supabase setup (Phase B, done)
 - The project is called `satire-feed` and is hosted in Ireland (`eu-west-1`). We chose to keep that region.
@@ -179,7 +187,7 @@
 ### Phase C: create the table (done)
 - The table definition is saved in `schema.sql`, and it has been run in Supabase.
 
-### Phase D: insert script (next)
+### Phase D: insert script (done 2026-11-27)
 - The script reads both normalized JSON files and inserts every post into `posts`.
 - It turns every `""` into `None` first, so the database stores NULL.
 - It inserts posts one at a time, each inside its own **savepoint** (a marker that lets the script undo just one post without undoing the rest).
@@ -187,18 +195,35 @@
 - It doesn't send `id`, `fetched_at` or `feed_position`. The database or the reshuffle step fills those in.
 - A reference version is in `[AI GEN] insert_posts.py`. Write your own as `insert_posts.py`.
 
-### Phase E: check it worked
+#### How the insert script works
+- The SQL uses **named placeholders** like `%(title)s`. psycopg fills each one by looking up that key in the post's dict.
+- The dict is the **second argument**: `cur.execute(sql, post)`. The column names are part of the SQL text, not a separate argument.
+- Every post must have all 13 column keys, because a missing key crashes the insert. The cleaning step loops over the column list and adds any missing key as `None`.
+- Inserts are only saved when they're **committed**. The `with` blocks commit automatically; a plain `close()` throws everything away.
+- The outer `with conn.transaction():` is the one real transaction. It commits every good post together at the end.
+- A `with conn.transaction():` **nested** inside it is a savepoint, not a second transaction.
+- A savepoint marks the moment just before one post's insert. If that insert fails, Postgres returns to that moment, so only that post is undone.
+- Only the database is rolled back. The Python loop carries on to the next post, and the counters keep their values.
+- The `try` goes **outside** the inner `with`, so psycopg sees the error and rolls back before the `except` runs.
+- The savepoint is general. The database's rules decide what's rejected, so no separate Python filter is needed.
+- The script catches `IntegrityError`, which covers every table-rule failure (CHECK, NOT NULL, UNIQUE, foreign key).
+- It doesn't catch `DataError` (a broken value, such as an unreadable date) yet. That decision is still open.
+- Code mistakes and connection drops are deliberately not caught. They should stop the script.
+
+### Phase E: check it worked (done 2026-11-27, all checks passed)
 - The table should hold 87 posts: 57 articles and 30 videos.
 - Running the insert script a second time should add 0 posts.
 - `published_at` should be stored as a date and time, not as text.
+- To look at the table, use Supabase's **Table Editor** for a grid view, or the **SQL Editor** for queries like `SELECT * FROM posts ORDER BY id LIMIT 5;`.
+- Always add `ORDER BY` when you want "the first few rows", because a SQL table has no built-in order.
 
 *Full context → [NOTES §6](NOTES.md#6-database)*
 
 ## 7. TODO
 
 **Now**
-- [ ] Phase D: write the insert script
-- [ ] Phase E: check it worked
+- [ ] Decide whether the insert script also catches `DataError`
+- [ ] Commit and push the Phase D/E work
 - [ ] Fix the warning about line 2 of `.env`
 
 **Next**
@@ -214,6 +239,8 @@
 - [ ] Recreate the venv, because its `pip.exe` points at the project's old folder (see LESSONS)
 
 **Done**
+- [x] Phase E: 87 rows, rss 57 and youtube 30, and `published_at` is a timestamp (2026-11-27)
+- [x] Phase D: `insert_posts.py` written and run. 87 inserted, 0 rejected, and a second run inserted 0 (2026-11-27)
 - [x] Added `"type": "text"` to the RSS normalize step in `fetch_rss.py` (2026-11-24)
 - [x] Platform research, then switching to generated content plus RSS (Sept 2026)
 - [x] Content policy (2026-09-23)

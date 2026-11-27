@@ -1,8 +1,8 @@
 # build#1 — Satire Feed
 
 Project docs live in `docs/`:
-- `docs/REFERENCE.md` — **what's true now**, as one-line decisions. Organised by topic (§1–6), plus status and TODO.
-- `docs/NOTES.md` — **the full context behind every decision**: the reasoning, rejected options, examples. Sections §1–6 mirror REFERENCE's. Also holds project history, future ideas and the glossary.
+- `docs/REFERENCE.md` — **what's true now**, as one-liners: the decisions, plus how each script works (e.g. "Phase D: How the insert script works"). It gives the overall picture. Organised by topic (§1–6), plus status and TODO.
+- `docs/NOTES.md` — **the in-depth version of REFERENCE**: the reasoning behind every decision, rejected options, examples, and the user's questions and answers. Sections §1–6 mirror REFERENCE's. Also holds project history, future ideas and the glossary.
 - `docs/LESSONS.md` — mistakes and lessons, in depth.
 
 Read `docs/REFERENCE.md` (status section first) at the start of a session to pick up where we left off. Chat history can be deleted; these files are the memory.
@@ -16,6 +16,13 @@ Read `docs/REFERENCE.md` (status section first) at the start of a session to pic
 **Every decision goes in two places:**
 1. **REFERENCE.md** — the decision as one or two bullets under its topic. Plain, well-written English, one idea per bullet, no jumbled multi-idea sentences. Then the "Full context → NOTES §x" link at the end of the section.
 2. **NOTES.md** — under the matching section: why it was chosen, the options considered and why they were rejected, examples, and anything explained in chat that someone would need to understand it later. If it took a chat explanation to make sense, that explanation belongs here.
+
+**Explanations go in NOTES too, even when no decision was made (added 2026-11-26).** Whenever the user asks a question about how something in the project works (a concept, a line of code, a library, an error) and the answer would help them later, add it to NOTES.md in the **same turn**:
+- Put it under the matching section, in a "questions that came up" list, written as the user's question followed by the answer (e.g. NOTES §6 "Phase D — questions that came up while writing it").
+- Include any misunderstanding the user had and what corrected it. For example: "Is the savepoint marker the previous insert? No, it's the moment just before this insert."
+- If it changes how a step works, also add a one-line bullet to REFERENCE.
+- Don't wait to be asked, and don't batch these up until the end of the session.
+- Skip only throwaway questions, like how to run a command once.
 
 **When a decision changes:** update REFERENCE to the new decision. In NOTES, keep the old reasoning and add what changed and why. If the old decision was a mistake, it also goes through the lessons process below.
 

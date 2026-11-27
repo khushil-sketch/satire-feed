@@ -457,6 +457,124 @@ FEEDS dict (source name -> url)
   - Trade-off: `executemany` can't be used, because it sends all the rows as one operation. If one row fails there, the whole call fails. The loop has to call `cur.execute` once per post.
 - **Why `published_at` doesn't need converting:** it's stored in the JSON as text in a standard format, like `"2025-06-30T17:43:32Z"`. Postgres understands that format and converts it to a `TIMESTAMPTZ` itself.
 
+### Phase D — questions that came up while writing it (2026-11-24 to 11-26)
+
+These are the points that took a chat explanation to make sense. They're written as questions so they're easy to find again.
+
+**Placeholders and passing the data**
+- **Do the column names in `INSERT INTO` come from the schema or the JSON?**
+  - From the schema. The SQL goes to Postgres, and Postgres only knows the names in `schema.sql`.
+  - The JSON keys are what Python uses to read values from each dict.
+  - In this project they're identical on purpose, because the normalize step was written as a draft of the schema.
+  - The column list and the values must be in the **same order** when using `%s`, because Postgres matches them by position.
+- **How does psycopg know to look inside the dicts?**
+  - You pass the dict (or a list of dicts) as the **second argument** of `execute` (or `executemany`).
+  - The `%(name)s` placeholders tell psycopg to look each name up as a key in that dict.
+  - Example: `cur.execute(sql, post)`. psycopg fills `%(title)s` with `post["title"]`.
+  - The column names inside the SQL string are **not** an argument. They're just part of the SQL text (argument 1).
+- **What shape must the second argument have?**
+  - For `execute`: **one** row. That's one dict for `%(name)s` placeholders, or one tuple or list for `%s`.
+  - For `executemany`: a **list** of rows, one item per row.
+  - psycopg does **not** search through nesting. A list of tuples that contain dicts fails.
+  - Every value inside a row must be a single simple value (a string, a number, `None`, a date, `True`/`False`).
+  - Extra keys are ignored, such as RSS's `categories`.
+  - Missing keys raise `KeyError`.
+- **What does `.get()` do?** It's a Python dict method that reads a key's value. `post["video_id"]` crashes if the key is missing, while `post.get("video_id")` returns `None`. psycopg looks keys up the strict way, like `post["video_id"]`, which is why the cleaning step must add missing keys first.
+- **Mistake: the first "add missing keys" loop wiped the data.**
+  - It looped over the keys the post **already had**, and set every key not in the list of 5 YouTube names to `None`. That wiped `title`, `url`, `type` and the other real values.
+  - You can't find a missing key by looping over the keys that are there.
+  - The correct loop goes over the **column list** and checks `column not in post`.
+- **Does `column not in post` compare against every key?** No. Dicts use **hashing**: Python turns the key into a number that points straight at its storage slot, then compares only what's in that slot. That's why it's fast whatever the dict's size. `x in some_list`, by contrast, does check every item one by one.
+- **Why doesn't psycopg's "Passing parameters" page mention `executemany`?** That page is a tutorial about placeholders, and it uses `execute` as its example. Every method is listed in the API reference (`/api/cursors.html`).
+
+**Commits and connections**
+- **What's a commit, and why doesn't the reference script show one?**
+  - Inserts stay pending until committed.
+  - `with psycopg.connect(...)` commits automatically when the block ends normally, and then closes the connection. So the commit is there, but hidden.
+  - Without `with`, you have to call `commit()` yourself before `close()`.
+  - See LESSONS: "Closing the connection without committing silently discards every insert".
+- **Should the connection be closed?** Yes. Supabase limits how many connections can be open at once. A `with` block closes it for you, even if the script crashes.
+
+**Savepoints**
+- **What's the savepoint for?** To undo **only the insert that failed**, keep all the earlier ones, and carry on.
+  - Without it, one error puts the whole transaction into a failed state.
+  - Postgres refuses any more statements until a rollback, and the rollback throws away every earlier insert too.
+- **Is the savepoint specific to the title rule?**
+  - No, it's general. The **rule** lives in the database (the CHECK in `schema.sql`), and the **savepoint** just limits the damage when any rule rejects a post.
+  - So no extra filter code is needed.
+  - The `except` block prints the current post's `source` and `url`, because `post` still holds that post's dict.
+- **Where does `conn.transaction()` come from?**
+  - It's psycopg 3's method for controlling transactions explicitly.
+  - Not inside another one, it **starts the real transaction** (`BEGIN` … `COMMIT`).
+  - **Nested** inside another one, it creates a **savepoint** (`SAVEPOINT` … `RELEASE`, or `ROLLBACK TO SAVEPOINT` on error).
+  - It's not a second transaction. Postgres can't run a transaction inside a transaction, so a nested block can't commit on its own. Its insert stays pending until the outer block commits.
+  - The original reference script didn't use it, because it was written for the filter-first plan and relied on the hidden transaction from `with psycopg.connect(...)`.
+  - See LESSONS: "psycopg's docs never say how to make a savepoint".
+- **Is the marker "the previous insert"?**
+  - No. The marker is a **point in time**: the moment the inner block starts, just before this post's insert.
+  - Because posts go in one after another, that moment is right after the previous insert finished. But rolling back to it does **not** undo the previous insert.
+  - Example: post 41 fails, so Postgres returns to the marker. Posts 1–40 are still pending, and post 41 left no trace. Post 42 then gets its own new marker.
+  - When an insert succeeds, psycopg sends `RELEASE SAVEPOINT` and the marker is thrown away.
+- **Is the loop rolled back too?**
+  - No. Only the **database state** inside the transaction is rolled back. Python and Postgres are separate programs, and psycopg just sends `ROLLBACK TO SAVEPOINT` to Postgres.
+  - The loop keeps going forward to post 42. It doesn't retry post 41.
+  - Python variables like `rejected` and `inserted` keep their values.
+- **Why must the `try` sit outside the inner `with`?** The error has to leave the inner block first, because that's the moment psycopg rolls back to the savepoint. If you catch it inside, psycopg never sees the error and no rollback happens.
+- **Why can't `executemany` be used?** It sends all the rows as one operation, so one bad row fails the whole call. Each post needs its own `execute` inside its own savepoint.
+- **How would anyone know to do this without AI?**
+  - `SAVEPOINT` is a standard SQL command, taught alongside transactions.
+  - People knew the concept first, then searched `<library> <concept>`, or searched the docs for the word "savepoint".
+  - Before psycopg 3, they wrote `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` / `RELEASE SAVEPOINT` themselves with `cur.execute`.
+
+**Which errors the savepoint protects against**
+- **Can a transaction fail for reasons other than a CHECK?** Yes, any error puts it into the failed state. The savepoint only helps with the errors the `except` names.
+
+| Group | Examples | psycopg class | Caught now? |
+|---|---|---|---|
+| Table rules | CHECK, NOT NULL, UNIQUE (made a quiet skip by `ON CONFLICT`), foreign key | `IntegrityError` | ✅ |
+| Broken values | an unreadable date, a number too big for its column | `DataError` | ❌ (still undecided) |
+| Mistakes in our code | a SQL typo, a wrong column name | `ProgrammingError` | ❌ on purpose. Every post would fail, so a loud crash is better. |
+| Outside problems | the connection drops, Supabase pauses | `OperationalError` | ❌ A savepoint can't help, because the whole transaction is lost. Rerun the script; it's idempotent. |
+
+- **Isn't `DataError` the right class for a failed CHECK?**
+  - No. psycopg's one-line definitions are misleading here.
+  - **IntegrityError** means "the value is fine, but a table rule says no". Postgres error codes starting with `23` belong to it.
+  - **DataError** means "the value itself is broken". Codes starting with `22` belong to it.
+  - We confirmed it in Python: `CheckViolation` and `NotNullViolation` are both subclasses of `IntegrityError`.
+- **What's `cur.rowcount`?** An **attribute** (a stored value, read without brackets), not a method. It holds the number of rows the last `execute` affected: 1 if the post went in, 0 if `ON CONFLICT` skipped it. It's part of Python's DB-API standard, so `sqlite3` has it too.
+
+### Phase E — questions that came up (2026-11-27)
+- **How do I preview the table, like pandas' `.head()`?**
+  - **Table Editor** (left sidebar, then `posts`) shows the table as a grid you can scroll, sort and filter. No SQL is needed.
+  - **SQL Editor** (left sidebar): `SELECT * FROM posts ORDER BY id LIMIT 5;`. `LIMIT 5` is the `.head()` part.
+  - The `ORDER BY` is needed because a SQL table has no built-in order. It's a set of rows, not a list. Without it, Postgres may return any 5 rows.
+- **Supabase shows `feed_position` as an index, but the column definition in `schema.sql` doesn't say so. Why?**
+  - An index isn't a property of a column. It's a **separate object** that sits next to the table, so it has its own statement after the table: `CREATE INDEX posts_feed_position_idx ON posts (feed_position);` (the last line of `schema.sql`).
+  - It exists so the website's `ORDER BY feed_position LIMIT 20 OFFSET …` can read posts already in order instead of sorting the whole table on every page load.
+  - Supabase also lists two indexes that were never written by hand: `posts_pkey` on `id`, made by `PRIMARY KEY`, and `posts_url_key` on `url`, made by `UNIQUE`. Postgres needs them to check uniqueness without scanning the whole table.
+- **Why are there 3 indexes?**
+  - `posts_pkey` (on `id`) and `posts_url_key` (on `url`) exist to **enforce rules**. On every insert, Postgres must check that the `id` and `url` aren't already taken. Without an index, that means reading every row. With one, it's a direct lookup. The `url` index is also what makes `ON CONFLICT DO NOTHING` work.
+  - `posts_feed_position_idx` exists for **speed**, because the website sorts by `feed_position` on every page load.
+  - We don't index every column because each index slows down every insert (it has to be updated too) and takes up storage. It only helps queries that search, sort or join on that column.
+  - The rule of thumb is to index the columns your queries actually use. Example: if the site later adds "show only YouTube posts", consider an index on `source_type` then. Adding an index later is cheap.
+- **Is it fine to have several indexes?** Yes, as long as a query uses each one. Postgres picks whichever index fits the query. Before adding one, ask: "which query will use this?"
+- **Is a database index like a Python list index? Why does it slow down inserts?**
+  - No. A list index is a position number (`posts[3]`). A database index is a **separate, sorted lookup structure**, like the index at the back of a textbook. It pairs each value of a column with where that row is stored.
+  - Example for `url`: `https://clickhole.com/a... → row at location 12`. Postgres looks the value up in the sorted index and jumps straight to the row, instead of reading every row.
+  - Every insert must also add the new value to **every** index, in its sorted position. With 3 indexes, one insert means writing the row plus updating 3 indexes.
+  - Postgres' default index type is a **B-tree**, a sorted tree, not a hash. Because it's sorted, it can help `ORDER BY` as well as exact lookups. A hash index can only find exact matches, so it's rarely used. (This corrects an earlier chat answer that compared database indexes to hashing.)
+- **How do I run the Phase E checks?** In the SQL Editor:
+  - `SELECT COUNT(*) FROM posts;` should return 87.
+  - `SELECT source_type, COUNT(*) FROM posts GROUP BY source_type;` should return rss 57 and youtube 30. `GROUP BY` works like pandas' `df.groupby("source_type").size()`.
+  - `SELECT pg_typeof(published_at) FROM posts LIMIT 1;` should return `timestamp with time zone`.
+
+### Phase E — results (2026-11-27)
+- **`insert_posts.py`, first run:** 87 posts in the files, 87 inserted, 0 already in the table, 0 rejected.
+- **Second run:** 0 inserted and 87 already in the table. This confirms the insert is **idempotent** (safe to rerun) through `ON CONFLICT (url) DO NOTHING`.
+- **`COUNT(*)`:** 87.
+- **`GROUP BY source_type`:** rss 57, youtube 30.
+- **`pg_typeof(published_at)`:** `timestamp with time zone`. Postgres converted the JSON's date text (such as `"2025-06-30T17:43:32Z"`) into a real timestamp by itself, so dates can be sorted and compared with no conversion in Python.
+
 ### Phase E — why these checks
 - **The row count should equal the number of posts in the files (87).** If it's lower, some posts were skipped or dropped, and the script's report should explain which.
 - **Running the script a second time should add 0 posts.** This is the real test of A5: every post is already there, so every insert should be skipped.
@@ -488,6 +606,29 @@ These were explored out of interest. None are part of the first version.
 - The biggest risk was judged to be putting the site online (deployment), not writing the code. That still seems true.
 - Switching to AI generation removed the work of connecting to Reddit, but added the work of connecting to AI services. Revisit the estimate once those services are chosen.
 
+### Progress estimate (2026-11-27): about 30% done
+- "Done" means the first public version: a live infinite-scroll feed of RSS, YouTube, AI text and AI images, filtered, labeled, and updating on a schedule.
+- The percentages are weighted by **effort**, not by the number of steps. They're a judgement, roughly ±10%.
+
+| Part | Share | Status |
+|---|---|---|
+| Research, content policy, sources | 10% | done |
+| Fetch scripts (RSS, YouTube) | 10% | done |
+| Database: design, setup, insert | 12% | about done (Phase E checks remain) |
+| Reshuffle step | 4% | next |
+| Backend (FastAPI) | 8% | |
+| Frontend (React) | 18% | new language (JavaScript) |
+| Deployment (hosting, cron) | 14% | still judged the biggest risk |
+| LLM filters (topic, safety) | 8% | |
+| AI text generation | 6% | |
+| AI image generation | 6% | |
+| Testing and polish | 4% | |
+
+- **Why the frontend and deployment weigh the most:** both are completely new territory, and first projects usually underestimate them.
+- **Why the finished parts took longer than the September estimate:** they included learning the foundations (SQL, transactions, Git, psycopg), which should make the backend and reshuffle faster.
+- **The first milestone to aim for (≈ 55–60%):** a working feed on your own computer. That means the reshuffle, then the backend, then a basic React page showing RSS and YouTube posts.
+- **It can't go public without the safety filter**, because ClickHole has explicit content.
+
 ---
 
 ## Glossary
@@ -509,10 +650,11 @@ These were explored out of interest. None are part of the first version.
 - **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
 - **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
 - **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
-- **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres hash indexes use the same idea.
+- **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres has hash indexes based on the same idea, but its default index type is a B-tree.
 - **Header:** extra information sent along with a web request, such as the User-Agent.
 - **Idempotent:** an operation that leaves the same result whether it runs once or many times. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
-- **Index:** a sorted lookup the database keeps so it can find rows quickly. `UNIQUE` and `PRIMARY KEY` create one automatically.
+- **Index:** a sorted lookup the database keeps so it can find rows quickly, like the index at the back of a textbook. It's a separate object from the table, created with `CREATE INDEX`. `UNIQUE` and `PRIMARY KEY` create one automatically. Every insert has to update every index, so each one slows writes down a little. Not the same as a Python list index, which is just a position number.
+- **B-tree:** Postgres' default index type. It's a sorted tree, so it helps with both exact lookups and `ORDER BY`.
 - **IPv6:** a newer kind of internet address. Many home and university networks still only support the older IPv4.
 - **JSON:** a simple text format for data, readable by both Python and JavaScript.
 - **LLM:** large language model, an AI that reads and writes text, such as Claude or GPT.

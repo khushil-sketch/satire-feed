@@ -35,7 +35,7 @@ for dictionary_item in all_posts:
         if column not in dictionary_item:
             dictionary_item[column] = None
 
-## Step 3: Connect to the database and insert the data
+## STEP 3: Connect to the database and insert the data
 
 # Load environment variables from .env into runtime environment
 load_dotenv()
@@ -51,6 +51,7 @@ sql = """
     VALUES (%(type)s, %(source_type)s, %(source)s, %(title)s, %(url)s, %(author)s, %(body)s, %(published_at)s, %(video_id)s, %(channel_id)s, %(view_count)s, %(like_count)s, %(comment_count)s)
     ON CONFLICT (url) DO NOTHING
 """
+# ON CONFLICT (url) DO NOTHING  - prevents duplicate URLs.
 
 inserted = 0          # new rows added
 already_there = 0     # skipped by ON CONFLICT (url already in the table)
