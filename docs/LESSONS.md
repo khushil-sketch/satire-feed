@@ -4,7 +4,37 @@ Mistakes, wrong assumptions and traps, written up in depth so they can be reused
 
 **★ = sneaky or costly.** Read those first.
 
+## Contents
+- [What gets an entry](#what-gets-an-entry)
+- [Entry format](#entry-format)
+- [Index](#index)
+- [Environment & tooling](#environment--tooling)
+  - [★ Terminal kept a stale `DATABASE_URL`](#-terminal-kept-a-stale-database_url)
+  - [★ Chat history deleted after 30 days](#-chat-history-deleted-after-30-days)
+  - [`pip.exe` broken after moving the project folder](#pipexe-broken-after-moving-the-project-folder)
+  - [`[ ]` left around the Supabase password](#--left-around-the-supabase-password)
+  - [Console shows `?` for curly quotes and dashes](#console-shows--for-curly-quotes-and-dashes)
+- [Git](#git)
+  - [`.gitignore`: quotes and `[ ]` don't mean what they look like](#gitignore-quotes-and---dont-mean-what-they-look-like)
+  - [`.gitignore` doesn't untrack files already committed](#gitignore-doesnt-untrack-files-already-committed)
+- [Data & sources](#data--sources)
+  - [Guessing RSS feed URLs](#guessing-rss-feed-urls)
+  - ["Three tiers" of content depth](#three-tiers-of-content-depth)
+  - [ClickHole cruder than its headlines suggested](#clickhole-cruder-than-its-headlines-suggested)
+  - [Stale cache of normalized output](#stale-cache-of-normalized-output)
+  - ["Raw feed output can't be saved as JSON"](#raw-feed-output-cant-be-saved-as-json)
+- [Database](#database)
+  - [★ `""` vs NULL under a UNIQUE constraint](#--vs-null-under-a-unique-constraint)
+  - [★ Closing the connection without committing silently discards every insert](#-closing-the-connection-without-committing-silently-discards-every-insert)
+  - [psycopg's docs never say "how to make a savepoint", because it calls them nested transactions](#psycopgs-docs-never-say-how-to-make-a-savepoint-because-it-calls-them-nested-transactions)
+- [Design decisions](#design-decisions)
+  - [★ Sorting the feed by `published_at`](#-sorting-the-feed-by-published_at)
+  - [★ Tag-based political filter would have deleted good articles](#-tag-based-political-filter-would-have-deleted-good-articles)
+  - [Content policy "no real names" was too broad](#content-policy-no-real-names-was-too-broad)
+  - [YouTube share too low for the mixing rule](#youtube-share-too-low-for-the-mixing-rule)
+
 ## What gets an entry
+[↑ Back to contents](#contents)
 
 A mistake qualifies if it meets **at least one** of these:
 1. **Misleading error** — the message pointed away from the real cause.
@@ -20,6 +50,7 @@ Skipped: one-off slips that the error message already explained (typos, unsaved 
 **Note on older entries:** chat history before 2026-11-14 was deleted, so entries dated before then are reconstructed from the old build log. Their "How we found it" sections are thinner.
 
 ## Entry format
+[↑ Back to contents](#contents)
 ```
 ### ★ Title                                   [Type · Area · date]
 Symptom · What was actually wrong · Why it was misleading · How we found it ·
@@ -28,6 +59,7 @@ Fix · Rule for next time · Concept
 **Types:** *Gotcha* (a tool/environment trap) · *Reversed decision* (evidence overturned a plan) · *Wrong assumption* (a belief that turned out false).
 
 ## Index
+[↑ Back to contents](#contents)
 | Area | Entries |
 |---|---|
 | [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes |
@@ -39,8 +71,10 @@ Fix · Rule for next time · Concept
 ---
 
 ## Environment & tooling
+[↑ Back to contents](#contents)
 
 ### ★ Terminal kept a stale `DATABASE_URL`
+[↑ Back to contents](#contents)
 `Gotcha · Environment · 2026-11-15` · criteria 1, 2, 4, 5
 
 **Symptom** — `helloworld.py` failed with:
@@ -72,6 +106,7 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ---
 
 ### ★ Chat history deleted after 30 days
+[↑ Back to contents](#contents)
 `Gotcha · Claude Code · 2026-11-14` · criteria 2, 5
 
 **Symptom** — on returning to the project after ~5 weeks, every previous Claude Code conversation for it was gone.
@@ -91,6 +126,7 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ---
 
 ### `pip.exe` broken after moving the project folder
+[↑ Back to contents](#contents)
 `Gotcha · Python / venv · 2026-11-15` · criteria 1, 2
 
 **Symptom** — `pip install ...` failed with `The system cannot find the file specified.`
@@ -112,6 +148,7 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ---
 
 ### `[ ]` left around the Supabase password
+[↑ Back to contents](#contents)
 `Gotcha · Supabase · 2026-11-15` · criterion 1
 
 **Symptom** — `password authentication failed for user "postgres"`, with a password believed to be correct.
@@ -127,6 +164,7 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ---
 
 ### Console shows `?` for curly quotes and dashes
+[↑ Back to contents](#contents)
 `Gotcha · Windows · 2026-10-01` · criteria 1, 2
 
 **Symptom** — printed headlines showed `?` in place of curly quotes and em dashes.
@@ -142,8 +180,10 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 ---
 
 ## Git
+[↑ Back to contents](#contents)
 
 ### `.gitignore`: quotes and `[ ]` don't mean what they look like
+[↑ Back to contents](#contents)
 `Gotcha · Git · 2026-11-14` · criteria 1, 4
 
 **Symptom** — `"[AI GEN] fetch_rss.py"` was in `.gitignore` but the file wasn't ignored.
@@ -177,6 +217,7 @@ Spaces inside a name are fine as-is.
 ---
 
 ### `.gitignore` doesn't untrack files already committed
+[↑ Back to contents](#contents)
 `Gotcha · Git · 2026-11-14` · criteria 2, 4
 
 **Symptom** — after adding the `[AI GEN]` files to `.gitignore`, Git still tracked them and they were still on GitHub.
@@ -200,8 +241,10 @@ git push
 ---
 
 ## Data & sources
+[↑ Back to contents](#contents)
 
 ### Guessing RSS feed URLs
+[↑ Back to contents](#contents)
 `Wrong assumption · RSS · 2026-09-23` · criteria 2, 3
 
 **Symptom** — adding `/feed/` to a site's URL failed on 4 of 5 sites tried. Several feeds listed in online directories were dead, redirected somewhere unrelated, or wrong.
@@ -213,6 +256,7 @@ git push
 ---
 
 ### "Three tiers" of content depth
+[↑ Back to contents](#contents)
 `Wrong assumption · RSS / schema · 2026-10-01` · criterion 3
 
 **What we thought** — feeds would come in three depths: full text, summary + link, title only. That would have meant three card layouts and possibly a separate summary column.
@@ -226,6 +270,7 @@ git push
 ---
 
 ### ClickHole cruder than its headlines suggested
+[↑ Back to contents](#contents)
 `Wrong assumption · Content safety · 2026-10-01` · criterion 3
 
 **What we thought** — from sampling headlines, ClickHole looked like a clean, absurdist Tier-1 source.
@@ -239,6 +284,7 @@ git push
 ---
 
 ### Stale cache of normalized output
+[↑ Back to contents](#contents)
 `Gotcha · Pipeline · 2026-10-01` · criteria 1, 3
 
 **Symptom** — in the reference script (`[AI GEN] fetch_rss.py`), editing `normalize_entry` to add a field had **no visible effect**.
@@ -254,6 +300,7 @@ git push
 ---
 
 ### "Raw feed output can't be saved as JSON"
+[↑ Back to contents](#contents)
 `Wrong assumption · Pipeline · 2026-10-01` · criteria 3, 4
 
 **What we thought** — feedparser's raw output couldn't be stored as JSON, which was given as the reason to normalize immediately.
@@ -267,8 +314,10 @@ git push
 ---
 
 ## Database
+[↑ Back to contents](#contents)
 
 ### ★ `""` vs NULL under a UNIQUE constraint
+[↑ Back to contents](#contents)
 `Gotcha · Database / schema · 2026-11-18` · criteria 1, 4 — *caught in review before it happened*
 
 **Symptom (would have been)** — no error at all. Some posts would just never appear in the database, and the row count would come up short with nothing in the output explaining why.
@@ -295,6 +344,7 @@ Combined with `ON CONFLICT (url) DO NOTHING` (A5), that duplicate isn't rejected
 ---
 
 ### ★ Closing the connection without committing silently discards every insert
+[↑ Back to contents](#contents)
 `Gotcha · Database / psycopg · 2026-11-24` · criteria 1, 2, 4 — *caught in review before it happened*
 
 **Symptom (would have been)** — the script runs to the end with no error, but the `posts` table is still empty. Running it again shows the same thing.
@@ -336,6 +386,7 @@ The final script also wraps the loop in `with conn.transaction():`, which commit
 ---
 
 ### psycopg's docs never say "how to make a savepoint", because it calls them nested transactions
+[↑ Back to contents](#contents)
 `Gotcha · Database / psycopg · 2026-11-24` · criteria 2, 4, 5
 
 **Symptom** — we decided on a savepoint per post in Phase D, so one bad post would be skipped instead of stopping the whole insert. Reading psycopg's documentation gave no obvious way to create one. There's no "Savepoints" heading and no `savepoint()` method. The working code used `with conn.transaction():`, and it wasn't clear where that came from, because the original reference script never used it.
@@ -376,8 +427,10 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 ---
 
 ## Design decisions
+[↑ Back to contents](#contents)
 
 ### ★ Sorting the feed by `published_at`
+[↑ Back to contents](#contents)
 `Reversed decision · Database / feed · 2026-10-07` · criteria 3, 4
 
 **What we planned** — sort the feed newest-first by `published_at` and drop the idea of a score. Simple, and Instagram-like.
@@ -393,6 +446,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 ---
 
 ### ★ Tag-based political filter would have deleted good articles
+[↑ Back to contents](#contents)
 `Reversed decision · Content policy · 2026-10-07` · criteria 3, 5
 
 **What we planned** — two-pass filtering: a cheap first pass on RSS `<category>` tags, then an LLM classifier for whatever the tags didn't settle. Tags would also be stored (`categories` column).
@@ -410,6 +464,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 ---
 
 ### Content policy "no real names" was too broad
+[↑ Back to contents](#contents)
 `Reversed decision · Content policy · 2026-09-23` · criterion 3
 
 **What we wrote** — "No real names, no real events."
@@ -423,6 +478,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 ---
 
 ### YouTube share too low for the mixing rule
+[↑ Back to contents](#contents)
 `Wrong assumption · Feed ordering · 2026-10-07` · criterion 3
 
 **What was wrong** — "at most 4 RSS in a row" mathematically needs YouTube to be **≥ 20%** of posts. With 57 RSS and 10 videos (14.9%), 15 runs of RSS need 14 separators but only 10 videos exist, so the last ~13 RSS items would tail off unbroken.

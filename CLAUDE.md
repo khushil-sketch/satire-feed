@@ -24,6 +24,8 @@ Read `docs/REFERENCE.md` (status section first) at the start of a session to pic
 - Don't wait to be asked, and don't batch these up until the end of the session.
 - Skip only throwaway questions, like how to run a command once.
 
+**Every script or phase gets its own heading, in both files (added 2026-11-28).** When work starts on a new script or phase (e.g. `reshuffle.py`), create a dedicated section for it straight away. In REFERENCE, use `### <Name> (status)` with sub-headings for "The algorithm/design" and "How the script works". In NOTES, use `### <Name> — <topic>` sections. Place them after the previous phase's sections, so the files read in the order the work happened. Don't add bullets for a new script to an older, general section (e.g. "Feed ordering"); leave a one-line pointer there instead. This was missed twice: the Phase D notes on 2026-11-18, and the reshuffle notes on 2026-11-28.
+
 **When a decision changes:** update REFERENCE to the new decision. In NOTES, keep the old reasoning and add what changed and why. If the old decision was a mistake, it also goes through the lessons process below.
 
 **Status and TODO** in REFERENCE are updated whenever a step is finished or a new task appears.
@@ -33,6 +35,7 @@ Read `docs/REFERENCE.md` (status section first) at the start of a session to pic
 - Explain each technical term the first time it appears in **each** file, and add it to the glossary in NOTES.md.
 - Use a concrete example wherever a rule is abstract.
 - REFERENCE is short because it holds one line per decision, not because the sentences are compressed.
+- **Contents and back-links (added 2026-11-28):** each docs file has a `## Contents` list that includes every heading and subheading (`##`, `###`, `####`), nested by level. Every heading has a `[↑ Back to contents](#contents)` line directly under it. Whenever a heading is added, renamed or moved, update the Contents list in the same turn. Links use GitHub-style anchors: lowercase, punctuation removed, spaces become `-`. Example: "Phase E — results" becomes `#phase-e--results`.
 
 ## Lessons capture process (agreed 2026-11-15 — always follow this)
 

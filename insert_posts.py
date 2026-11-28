@@ -70,7 +70,7 @@ with psycopg.connect(DATABASE_URL) as conn:
                     else:
                         already_there = already_there + 1
 
-                except psycopg.errors.IntegrityError as e:
+                except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as e:
                     rejected = rejected + 1
                     print(f"Rejected post from {post['source']}: {post['url']}")
                     print(f"  Reason: {e}")

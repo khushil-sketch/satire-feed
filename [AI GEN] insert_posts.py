@@ -128,8 +128,11 @@ with psycopg.connect(DATABASE_URL) as conn:
                 # IntegrityError covers every "broke a table rule" error:
                 # CheckViolation (e.g. text post with no title),
                 # NotNullViolation (e.g. missing type), and so on.
-                # e holds Postgres's explanation of which rule failed.
-                except psycopg.errors.IntegrityError as e:
+                # DataError covers "the value itself is broken", e.g. a
+                # published_at Postgres can't read as a date.
+                # The tuple (A, B) catches either one.
+                # e holds Postgres's explanation of what failed.
+                except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as e:
                     rejected = rejected + 1
                     print(f"Rejected post from {post['source']}: {post['url']}")
                     print(f"  Reason: {e}")

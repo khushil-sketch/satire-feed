@@ -1,6 +1,7 @@
 # Satire Feed — Reference
 
 ## How to use this file
+[↑ Back to contents](#contents)
 
 - This file is a **quick lookup of what's true right now**. It holds two things, one line each:
   - every current decision
@@ -10,6 +11,7 @@
 - Technical terms are explained the first time they appear. There's also a glossary at the end of NOTES.md.
 
 ## Status
+[↑ Back to contents](#contents)
 
 - ✅ RSS articles and YouTube videos can be fetched and cleaned into JSON files.
 - ✅ The database is designed (decisions A1–A6 in §6).
@@ -18,20 +20,40 @@
 - 📊 Overall, the first version is about **30% done** (estimated 2026-11-27). The next milestone is a working feed on your own computer, at about 55–60% (see NOTES §9).
 - ✅ Phase D: `insert_posts.py` inserted all 87 posts (57 RSS and 30 YouTube) with none rejected. A second run inserted 0, which confirms the script is safe to rerun (2026-11-27).
 - ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
-- ➡️ **Next: commit to Git, then the reshuffle step** (§5, step 4). The reshuffle is a script that fills in `feed_position`.
+- ➡️ **Now: the reshuffle script, stage 1 (reading the posts).** It's the script that fills in `feed_position`. See "Reshuffle script" in §6. Commit the Phase D/E work too.
 
 ## Contents
-1. [What the project is](#1-what-the-project-is)
-2. [Architecture](#2-architecture)
-3. [Content policy](#3-content-policy)
-4. [Sources](#4-sources)
-5. [Pipeline](#5-pipeline)
-6. [Database](#6-database)
-7. [TODO](#7-todo)
+- [How to use this file](#how-to-use-this-file)
+- [Status](#status)
+- [1. What the project is](#1-what-the-project-is)
+- [2. Architecture](#2-architecture)
+  - [The parts of the system](#the-parts-of-the-system)
+  - [Technology choices](#technology-choices)
+- [3. Content policy](#3-content-policy)
+- [4. Sources](#4-sources)
+  - [RSS feeds](#rss-feeds)
+  - [Rules for reading RSS feeds](#rules-for-reading-rss-feeds)
+  - [YouTube](#youtube)
+  - [Images and AI text](#images-and-ai-text)
+- [5. Pipeline](#5-pipeline)
+- [6. Database](#6-database)
+  - [Design decisions](#design-decisions)
+  - [Columns of the `posts` table](#columns-of-the-posts-table)
+  - [Supabase setup (Phase B, done)](#supabase-setup-phase-b-done)
+  - [Phase C: create the table (done)](#phase-c-create-the-table-done)
+  - [Phase D: insert script (done 2026-11-27)](#phase-d-insert-script-done-2026-11-27)
+    - [How the insert script works](#how-the-insert-script-works)
+  - [Phase E: check it worked (done 2026-11-27, all checks passed)](#phase-e-check-it-worked-done-2026-11-27-all-checks-passed)
+  - [Reshuffle script (`reshuffle.py`, in progress)](#reshuffle-script-reshufflepy-in-progress)
+    - [The feed ordering rule (decided 2026-10-07)](#the-feed-ordering-rule-decided-2026-10-07)
+    - [The algorithm (decided 2026-11-28)](#the-algorithm-decided-2026-11-28)
+    - [How the script works](#how-the-script-works)
+- [7. TODO](#7-todo)
 
 ---
 
 ## 1. What the project is
+[↑ Back to contents](#contents)
 
 - It's a website that looks like an Instagram feed, where every post is satire.
 - The feed uses **infinite scroll**: more posts load automatically as you scroll down.
@@ -44,8 +66,10 @@
 *Full context → [NOTES §1](NOTES.md#1-what-the-project-is)*
 
 ## 2. Architecture
+[↑ Back to contents](#contents)
 
 ### The parts of the system
+[↑ Back to contents](#contents)
 - **Ingestion** is a script that collects posts and saves them to the database. It runs on a schedule, not each time someone visits.
 - The **database** stores every post.
 - The **backend** is a Python program that reads from the database and sends posts to the website. It will be built with **FastAPI**, a Python library for this job.
@@ -56,6 +80,7 @@
 - A **content safety filter** will block inappropriate posts. It's needed for both YouTube and RSS.
 
 ### Technology choices
+[↑ Back to contents](#contents)
 - The backend uses Python with FastAPI, because the ingestion scripts are already written in Python.
 - The database is **Postgres** (a popular SQL database), hosted by a company called **Supabase**.
 - Python talks to the database using a library called **psycopg** (see decision A6).
@@ -67,6 +92,7 @@
 *Full context → [NOTES §2](NOTES.md#2-architecture)*
 
 ## 3. Content policy
+[↑ Back to contents](#contents)
 
 - **Allowed topics:** culture, tech, sports, lifestyle, music, and absurd or fantastical stories.
 - **Not allowed:** political satire and economic satire.
@@ -78,8 +104,10 @@
 *Full context → [NOTES §3](NOTES.md#3-content-policy)*
 
 ## 4. Sources
+[↑ Back to contents](#contents)
 
 ### RSS feeds
+[↑ Back to contents](#contents)
 - **RSS** is a format websites use to publish a list of their latest articles so that programs can read them. No permission or API key is needed.
 - `fetch_rss.py` reads 5 feeds and gets about 57 articles per run.
 
@@ -94,24 +122,28 @@
 - An article either comes with its full text or with no text at all. There is no in-between.
 
 ### Rules for reading RSS feeds
+[↑ Back to contents](#contents)
 - Find a site's feed address from its homepage, rather than guessing it.
 - Send a **User-Agent** header (a short label saying which program is asking), because some sites refuse requests without one.
 - After following a redirect, check that the result is really an RSS feed from the expected site.
 - Always open files with `encoding="utf-8"`, so special characters are saved correctly on Windows.
 
 ### YouTube
+[↑ Back to contents](#contents)
 - `fetch_youtube.py` searches for "AI generated dog memes" and gets 30 videos per run.
 - We get 30 videos because the feed-mixing rule needs videos to be at least 20% of all posts (see §6).
 - One run uses about 101 of the 10,000 free **quota units** YouTube allows per day. Quota units are YouTube's way of limiting how much each program can use the API.
 - YouTube results still need a content safety filter.
 
 ### Images and AI text
+[↑ Back to contents](#contents)
 - Neither is built yet.
 - Getting images from Instagram is blocked for now, because Instagram doesn't give hobby projects API access.
 
 *Full context → [NOTES §4](NOTES.md#4-sources)*
 
 ## 5. Pipeline
+[↑ Back to contents](#contents)
 
 - The **pipeline** is the series of steps a post goes through, from the internet to the database.
 - **Step 1, fetch:** download the raw data and save it to a `raw_*.json` file.
@@ -119,14 +151,16 @@
 - **Step 2, normalize:** convert every post into the same simple format and save it to a `normalized_*.json` file.
 - Normalizing is needed because each website formats its feed differently.
 - **Step 3, insert:** copy the normalized posts into the database. This is Phase D, done with `insert_posts.py`.
-- **Step 4, reshuffle:** decide the order posts appear in the feed. This isn't built yet.
+- **Step 4, reshuffle:** decide the order posts appear in the feed. It's in progress; see "Reshuffle script" in §6.
 - All `*_output.json` files are excluded from Git, because the scripts can recreate them at any time.
 
 *Full context → [NOTES §5](NOTES.md#5-pipeline)*
 
 ## 6. Database
+[↑ Back to contents](#contents)
 
 ### Design decisions
+[↑ Back to contents](#contents)
 - **A1:** All posts go in **one table** called `posts`. If a column doesn't apply to a type of post, it's left empty for that post.
 - **A2:** The feed order is stored in a column called `feed_position`. Posts are not sorted by date or by popularity.
 - **A3:** Category tags from the feeds are not stored.
@@ -135,14 +169,8 @@
 - **A6:** Python talks to the database with the `psycopg` library, and we write the SQL ourselves.
 - **A6 safety rule:** always pass values into SQL with `%s` placeholders, never by building the SQL string with f-strings. This prevents **SQL injection**, an attack where text from the internet gets run as SQL.
 
-### Feed ordering
-- The feed mixes RSS articles and YouTube videos randomly.
-- No more than 4 posts in a row can come from the same kind of source.
-- A Python step calculates every post's `feed_position` after the posts are in the database.
-- The order is recalculated every time the ingestion job runs.
-- The website loads one page at a time with `ORDER BY feed_position LIMIT 20 OFFSET …`, which means "sort by position, skip the earlier pages, and return the next 20."
-
 ### Columns of the `posts` table
+[↑ Back to contents](#contents)
 - The exact definition is in `schema.sql`.
 - **`NOT NULL`** means a column must have a value in every row.
 - A column can only be `NOT NULL` if every type of post has that value, because all types share one table.
@@ -176,6 +204,7 @@
 - Other columns have no index, because every index slows down inserts. Add one only when a query starts searching or sorting by that column.
 
 ### Supabase setup (Phase B, done)
+[↑ Back to contents](#contents)
 - The project is called `satire-feed` and is hosted in Ireland (`eu-west-1`). We chose to keep that region.
 - Python connects through Supabase's **Session pooler** address, which contains `pooler.supabase.com`.
 - The connection address, including the password, is saved in `.env` as `DATABASE_URL`. That file is never committed to Git.
@@ -185,9 +214,11 @@
 - After editing `.env`, open a new terminal before running anything.
 
 ### Phase C: create the table (done)
+[↑ Back to contents](#contents)
 - The table definition is saved in `schema.sql`, and it has been run in Supabase.
 
 ### Phase D: insert script (done 2026-11-27)
+[↑ Back to contents](#contents)
 - The script reads both normalized JSON files and inserts every post into `posts`.
 - It turns every `""` into `None` first, so the database stores NULL.
 - It inserts posts one at a time, each inside its own **savepoint** (a marker that lets the script undo just one post without undoing the rest).
@@ -196,6 +227,7 @@
 - A reference version is in `[AI GEN] insert_posts.py`. Write your own as `insert_posts.py`.
 
 #### How the insert script works
+[↑ Back to contents](#contents)
 - The SQL uses **named placeholders** like `%(title)s`. psycopg fills each one by looking up that key in the post's dict.
 - The dict is the **second argument**: `cur.execute(sql, post)`. The column names are part of the SQL text, not a separate argument.
 - Every post must have all 13 column keys, because a missing key crashes the insert. The cleaning step loops over the column list and adds any missing key as `None`.
@@ -207,27 +239,60 @@
 - The `try` goes **outside** the inner `with`, so psycopg sees the error and rolls back before the `except` runs.
 - The savepoint is general. The database's rules decide what's rejected, so no separate Python filter is needed.
 - The script catches `IntegrityError`, which covers every table-rule failure (CHECK, NOT NULL, UNIQUE, foreign key).
-- It doesn't catch `DataError` (a broken value, such as an unreadable date) yet. That decision is still open.
+- It also catches `DataError`, which covers a broken value such as an unreadable date (decided 2026-11-27).
 - Code mistakes and connection drops are deliberately not caught. They should stop the script.
 
 ### Phase E: check it worked (done 2026-11-27, all checks passed)
+[↑ Back to contents](#contents)
 - The table should hold 87 posts: 57 articles and 30 videos.
 - Running the insert script a second time should add 0 posts.
 - `published_at` should be stored as a date and time, not as text.
 - To look at the table, use Supabase's **Table Editor** for a grid view, or the **SQL Editor** for queries like `SELECT * FROM posts ORDER BY id LIMIT 5;`.
 - Always add `ORDER BY` when you want "the first few rows", because a SQL table has no built-in order.
 
+### Reshuffle script (`reshuffle.py`, in progress)
+[↑ Back to contents](#contents)
+- The **reshuffle** is the script that fills in every post's `feed_position`, which is its place in the feed.
+
+#### The feed ordering rule (decided 2026-10-07)
+[↑ Back to contents](#contents)
+- The feed mixes RSS articles and YouTube videos randomly.
+- No more than 4 posts in a row can come from the same kind of source.
+- A Python step calculates every post's `feed_position` after the posts are in the database.
+- The order is recalculated every time the ingestion job runs.
+- The website loads one page at a time with `ORDER BY feed_position LIMIT 20 OFFSET …`, which means "sort by position, skip the earlier pages, and return the next 20."
+
+#### The algorithm (decided 2026-11-28)
+[↑ Back to contents](#contents)
+- The posts are split into one **pile** per `source_type`, stored in a dict, for example `{"rss": [...], "youtube": [...]}`. A new source like `llm` then needs no rewrite.
+- A valid order exists only if the biggest pile **L** and the total of the other piles **S** satisfy **L ≤ 4 × (S + 1)**. Today that's 57 ≤ 124, so it's fine.
+- The formula comes from counting gaps: S other posts create S + 1 gaps, and each gap fits at most 4 posts from the big pile.
+- The script checks the formula once at the start, and prints a warning if no valid order exists.
+- The order is built one post at a time. Each pick is random, weighted by how many posts each pile has left.
+- A pile is skipped for a pick if it's empty, if it would make 5 in a row, or if it would leave the remaining posts impossible to finish.
+- The "impossible to finish" check has to count the current run. Four articles into a run, the article pile only has 0 slots left in its current gap, not 4.
+
+#### How the script works
+[↑ Back to contents](#contents)
+- It's built in 6 stages: read, piles, upfront check, greedy loop, offline test, write.
+- **Read:** `cur.execute` sends `SELECT id, source_type FROM posts`, and `cur.fetchall()` returns the rows as a list of tuples. Store that in a variable; it stays usable after the `with` block ends.
+- Reading needs no explicit transaction, because a `SELECT` changes nothing.
+- **Offline test:** the algorithm is tested on fake piles 1,000 times before it touches the database.
+- **Write:** the new positions are written with `UPDATE` in one transaction, so the feed is never half old order and half new.
+- That transaction has no savepoints. If one update fails, all of them are undone, which is the opposite of the insert script.
+
 *Full context → [NOTES §6](NOTES.md#6-database)*
 
 ## 7. TODO
+[↑ Back to contents](#contents)
 
 **Now**
-- [ ] Decide whether the insert script also catches `DataError`
 - [ ] Commit and push the Phase D/E work
-- [ ] Fix the warning about line 2 of `.env`
+- [ ] `reshuffle.py`, stages 1–2: read the posts and build the piles ← you are here
+- [ ] `reshuffle.py`, stages 3–5: the upfront check, the greedy loop, and offline testing
+- [ ] `reshuffle.py`, stage 6: write `feed_position` and check it in Supabase
 
 **Next**
-- [ ] The reshuffle step (feed ordering)
 - [ ] Choose an LLM service (needed for AI text and for the topic filter)
 - [ ] Choose an image-generation service
 - [ ] The topic filter
@@ -239,6 +304,8 @@
 - [ ] Recreate the venv, because its `pip.exe` points at the project's old folder (see LESSONS)
 
 **Done**
+- [x] `insert_posts.py` catches both `IntegrityError` and `DataError` (2026-11-27)
+- [x] The `.env` line 2 warning is gone: the user commented that line out, and python-dotenv skips comment lines (2026-11-27)
 - [x] Phase E: 87 rows, rss 57 and youtube 30, and `published_at` is a timestamp (2026-11-27)
 - [x] Phase D: `insert_posts.py` written and run. 87 inserted, 0 rejected, and a second run inserted 0 (2026-11-27)
 - [x] Added `"type": "text"` to the RSS normalize step in `fetch_rss.py` (2026-11-24)

@@ -1,6 +1,7 @@
 # Satire Feed — Notes
 
 ## How to use this file
+[↑ Back to contents](#contents)
 
 - This file holds **the full context behind every decision** in [REFERENCE.md](REFERENCE.md): why each choice was made, which options were rejected, and examples.
 - Sections §1 to §6 have the same numbers and titles as REFERENCE.md, so a one-line decision there has its explanation in the matching section here.
@@ -9,22 +10,69 @@
 - Technical terms are explained the first time they appear. The [glossary](#glossary) at the end collects all of them.
 
 ## Contents
-1. [What the project is](#1-what-the-project-is)
-2. [Architecture](#2-architecture)
-3. [Content policy](#3-content-policy)
-4. [Sources](#4-sources)
-5. [Pipeline](#5-pipeline)
-6. [Database](#6-database)
-7. [Project history](#7-project-history)
-8. [Future ideas](#8-future-ideas)
-9. [Timeline estimate](#9-timeline-estimate)
-10. [Glossary](#glossary)
+- [How to use this file](#how-to-use-this-file)
+- [1. What the project is](#1-what-the-project-is)
+  - [Why the content comes from three kinds of source](#why-the-content-comes-from-three-kinds-of-source)
+  - [The three kinds of text post](#the-three-kinds-of-text-post)
+  - [Why everything is labeled](#why-everything-is-labeled)
+- [2. Architecture](#2-architecture)
+  - [Why the system is split into separate parts](#why-the-system-is-split-into-separate-parts)
+  - [What each part does, in more detail](#what-each-part-does-in-more-detail)
+  - [Why each technology was chosen](#why-each-technology-was-chosen)
+- [3. Content policy](#3-content-policy)
+  - [These are taste choices, not legal rules](#these-are-taste-choices-not-legal-rules)
+  - [How Rule 2 (real people) changed](#how-rule-2-real-people-changed)
+  - [Why filtering uses an LLM](#why-filtering-uses-an-llm)
+  - [Why category tags aren't used for filtering](#why-category-tags-arent-used-for-filtering)
+  - [Why we prefer non-political satire sites](#why-we-prefer-non-political-satire-sites)
+- [4. Sources](#4-sources)
+  - [What RSS is, and why it isn't blocked like social platforms](#what-rss-is-and-why-it-isnt-blocked-like-social-platforms)
+  - [Why social platforms were ruled out (researched September 2026)](#why-social-platforms-were-ruled-out-researched-september-2026)
+  - [How the RSS sources were chosen (researched 2026-09-23 and 2026-10-01)](#how-the-rss-sources-were-chosen-researched-2026-09-23-and-2026-10-01)
+  - [Why the RSS reading rules exist](#why-the-rss-reading-rules-exist)
+  - [Why article text comes in only two shapes](#why-article-text-comes-in-only-two-shapes)
+  - [YouTube details](#youtube-details)
+  - [Images (not built yet)](#images-not-built-yet)
+- [5. Pipeline](#5-pipeline)
+  - [What "normalize" means here](#what-normalize-means-here)
+  - [Why fetching is split into two stages](#why-fetching-is-split-into-two-stages)
+  - [How the RSS script is organized](#how-the-rss-script-is-organized)
+  - [Options considered for when to normalize](#options-considered-for-when-to-normalize)
+  - [Why generated files aren't in Git](#why-generated-files-arent-in-git)
+- [6. Database](#6-database)
+  - [How the design questions started (2026-10-01)](#how-the-design-questions-started-2026-10-01)
+  - [A1 — One table for all posts (decided 2026-10-02)](#a1--one-table-for-all-posts-decided-2026-10-02)
+  - [A2 — How the feed is ordered (decided 2026-10-07)](#a2--how-the-feed-is-ordered-decided-2026-10-07)
+  - [A3 — Category tags are not stored (decided 2026-10-07)](#a3--category-tags-are-not-stored-decided-2026-10-07)
+  - [A4 — The primary key (decided 2026-11-14)](#a4--the-primary-key-decided-2026-11-14)
+  - [A5 — No duplicate posts (decided 2026-11-14)](#a5--no-duplicate-posts-decided-2026-11-14)
+  - [A6 — How Python talks to the database (decided 2026-11-15)](#a6--how-python-talks-to-the-database-decided-2026-11-15)
+  - [Where Supabase fits, given we chose psycopg](#where-supabase-fits-given-we-chose-psycopg)
+  - [Columns in detail (decided 2026-11-18)](#columns-in-detail-decided-2026-11-18)
+  - [Supabase setup in detail (Phase B, 2026-11-15)](#supabase-setup-in-detail-phase-b-2026-11-15)
+  - [Phase C — why the schema is a file](#phase-c--why-the-schema-is-a-file)
+  - [Phase D — the insert script in detail](#phase-d--the-insert-script-in-detail)
+  - [Phase D — questions that came up while writing it (2026-11-24 to 11-26)](#phase-d--questions-that-came-up-while-writing-it-2026-11-24-to-11-26)
+  - [Phase E — questions that came up (2026-11-27)](#phase-e--questions-that-came-up-2026-11-27)
+  - [Phase E — results (2026-11-27)](#phase-e--results-2026-11-27)
+  - [Phase E — why these checks](#phase-e--why-these-checks)
+  - [Reshuffle — the feed ordering rule (decided 2026-10-07)](#reshuffle--the-feed-ordering-rule-decided-2026-10-07)
+  - [Reshuffle — the algorithm (decided 2026-11-27 to 11-28)](#reshuffle--the-algorithm-decided-2026-11-27-to-11-28)
+  - [Reshuffle — the script plan (`reshuffle.py`, planned 2026-11-28)](#reshuffle--the-script-plan-reshufflepy-planned-2026-11-28)
+  - [Reshuffle — questions that came up while writing it (2026-11-28)](#reshuffle--questions-that-came-up-while-writing-it-2026-11-28)
+- [7. Project history](#7-project-history)
+- [8. Future ideas](#8-future-ideas)
+- [9. Timeline estimate](#9-timeline-estimate)
+  - [Progress estimate (2026-11-27): about 30% done](#progress-estimate-2026-11-27-about-30-done)
+- [Glossary](#glossary)
 
 ---
 
 ## 1. What the project is
+[↑ Back to contents](#contents)
 
 ### Why the content comes from three kinds of source
+[↑ Back to contents](#contents)
 - The original plan was to **aggregate** existing posts, meaning to collect them from Reddit, Instagram, TikTok and Facebook.
 - That turned out to be impossible for a hobby project in 2026, because every one of those platforms blocks this kind of access (see §4, "Why social platforms were ruled out").
 - So the plan changed to **generating** satire ourselves with an **LLM** (a large language model, an AI that writes text, such as Claude or GPT) and an AI image generator.
@@ -32,23 +80,28 @@
 - YouTube was kept for videos throughout, because its API is still open to hobby projects.
 
 ### The three kinds of text post
+[↑ Back to contents](#contents)
 - **Real articles** taken from satire websites' RSS feeds.
 - **Original articles** written entirely by an LLM.
 - **Inspired articles**, where the LLM writes a new article using an RSS article as its starting idea.
 - We decided to do all three instead of choosing one, because they work well together. The RSS articles also give the LLM examples of the style we want.
 
 ### Why everything is labeled
+[↑ Back to contents](#contents)
 - **Satire** is fake content written to be funny, and everyone is meant to know it's fake. That's legal, and it's what this project is.
 - **Disinformation** is fake content presented as real, in order to deceive people. That's what this project must never look like.
 - Because the site generates fake news stories, a post shown without context could be mistaken for real news. Clear "satire" and "AI-generated" labels prevent that.
 
 ## 2. Architecture
+[↑ Back to contents](#contents)
 
 ### Why the system is split into separate parts
+[↑ Back to contents](#contents)
 - Each part (ingestion, database, backend, frontend) only talks to the others in defined ways.
 - That means each part can be built, tested and changed on its own. For example, the ingestion scripts can be rewritten without touching the website.
 
 ### What each part does, in more detail
+[↑ Back to contents](#contents)
 - **Ingestion** runs on a schedule, for example every few hours, rather than whenever someone visits.
   - Why: fetching feeds and calling AI services is slow and costs money or quota. Doing it once per schedule and saving the results means visitors just read from the database, which is fast.
 - **The backend** is the middle layer between the website and the database.
@@ -57,6 +110,7 @@
 - **The frontend** runs in the visitor's browser and asks the backend for the next page of posts as they scroll.
 
 ### Why each technology was chosen
+[↑ Back to contents](#contents)
 - **Postgres, hosted (not SQLite):**
   - **SQLite** is a database stored as a single file on your own computer. It's great for learning, but a public website needs its database online all the time, even when your laptop is off.
   - **Postgres** is a full database server, and it uses the same SQL you're learning in CSC343.
@@ -73,12 +127,15 @@
 - **FastAPI for the backend:** it's a widely used Python library, and the rest of the project is already in Python.
 
 ## 3. Content policy
+[↑ Back to contents](#contents)
 
 ### These are taste choices, not legal rules
+[↑ Back to contents](#contents)
 - Political satire using real names is legal. We simply don't want it on this site.
 - The reasons are about what kind of site this is: fun, culture-focused satire, not political commentary, and nothing that could pass as believable fake news about real politics.
 
 ### How Rule 2 (real people) changed
+[↑ Back to contents](#contents)
 - The first version said "no real names and no real events" at all.
 - That turned out to rule out almost all culture, tech and sports satire, because those genres depend on real things. Gaming satire needs Nintendo, music satire needs real bands, and sports satire needs real athletes.
 - So the rule was narrowed: real people are only off-limits as the **subject of a political or economic story**.
@@ -86,12 +143,14 @@
 - More detail: LESSONS → "Content policy 'no real names' was too broad".
 
 ### Why filtering uses an LLM
+[↑ Back to contents](#contents)
 - The question we need answered is about **topic**: "Is this story about politics or the economy?"
 - Answering that requires actually understanding the article, which an LLM can do.
 - A simpler approach would be to look for the names of politicians, but that's both too strict (it would block a harmless story that mentions a politician in passing) and too loose (it would miss political stories that name nobody).
 - The same LLM service will also write the AI-generated articles, so choosing it unblocks both jobs.
 
 ### Why category tags aren't used for filtering
+[↑ Back to contents](#contents)
 - RSS articles come with "category" tags chosen by each website, such as `News` or `Music`.
 - The original plan was a cheap first pass: drop anything tagged as political, and send only the rest to the LLM.
 - When we measured the tags on real data, they were useless or worse:
@@ -101,18 +160,22 @@
 - Full numbers and reasoning: LESSONS → "Tag-based political filter would have deleted good articles".
 
 ### Why we prefer non-political satire sites
+[↑ Back to contents](#contents)
 - If a site's whole identity is political satire, the filter would remove most of its articles, so including it adds little.
 - If a site mostly writes about culture, the filter only has to remove the occasional political piece.
 
 ## 4. Sources
+[↑ Back to contents](#contents)
 
 ### What RSS is, and why it isn't blocked like social platforms
+[↑ Back to contents](#contents)
 - **RSS** is a standard format that websites use to publish a list of their latest articles, in a form programs can read.
 - A website that publishes an RSS feed is deliberately inviting programs to read it. That's the whole purpose of a feed.
 - Social platforms are different. Their **APIs** (the official ways for programs to request their data) give access to *other users'* posts, and in 2026 they all require a manual approval process.
 - So the platform lockdown described below doesn't affect RSS at all.
 
 ### Why social platforms were ruled out (researched September 2026)
+[↑ Back to contents](#contents)
 - Each platform was checked directly. The same pattern showed up everywhere, so it wasn't just one platform's policy.
 - **Reddit:** you can no longer just sign up for API access. Every request needs manual approval under Reddit's "Responsible Builder Policy", which often gets no reply and favours established companies. This was the first one that blocked us.
 - **Instagram:** personal accounts can't use the API at all. Business accounts can only see other business accounts, and only after **Meta App Review**, a manual approval process that takes 2–4 weeks and requires demo videos and business verification.
@@ -123,6 +186,7 @@
 - ⚠️ This matters again now that Instagram is back in the plan for images. That problem will need solving before image sourcing can be built.
 
 ### How the RSS sources were chosen (researched 2026-09-23 and 2026-10-01)
+[↑ Back to contents](#contents)
 - Every feed was downloaded and read directly, rather than trusting online lists of feeds, because several feeds in those lists turned out to be dead or wrong.
 - Each source was judged against the content policy in §3.
 - **The five sources in use:**
@@ -144,36 +208,43 @@
   - **Huzlers, World News Daily Report, National Report:** these publish fake news designed to fool people into thinking it's real. That's exactly what the content policy forbids.
 
 ### Why the RSS reading rules exist
+[↑ Back to contents](#contents)
 - **Don't guess feed addresses.** Adding `/feed/` to a website's address is a convention of one particular blogging system (WordPress), and it failed on 4 of 5 sites. The reliable method is to open the site's homepage and read the `<link rel="alternate" type="application/rss+xml">` tag, which every site with a feed includes to point at it.
 - **Send a User-Agent header.** A **header** is extra information sent along with a web request. The **User-Agent** header names the program making the request. Some sites (Cracked, for example) refuse requests that don't include one, because they look like bad bots.
 - **Check where redirects lead.** A **redirect** is when a website says "this has moved, go here instead." Three of our five feeds redirect harmlessly, for example from `clickhole.com` to `www.clickhole.com`. But SportsPickle's feed now redirects to an unrelated game website, so the script must check that what comes back is really the expected feed. Storing the final address also saves an extra request each time.
 - **Use `encoding="utf-8"`.** An **encoding** is the rule for turning characters into bytes in a file. Windows defaults to an older encoding (cp1252) that can't handle every character. Saying `utf-8` explicitly makes sure curly quotes and dashes are saved correctly. (LESSONS → "Console shows `?` for curly quotes and dashes".)
 
 ### Why article text comes in only two shapes
+[↑ Back to contents](#contents)
 - We expected three levels: the full article, a short summary plus a link, or the title only.
 - When we properly parsed the feeds with code, 4 of 5 sources gave the full article, and Reductress gave the title only. Nobody gave a summary.
 - This is why the database has just one `body` column that's allowed to be empty, and why the website needs only two card designs. (LESSONS → "'Three tiers' of content depth".)
 
 ### YouTube details
+[↑ Back to contents](#contents)
 - **Why 30 videos per run:** the feed's mixing rule (§6) says no more than 4 articles in a row. That only works if at least 1 post in 5 (20%) is a video. With about 57 articles, 30 videos gives about 34%, which is comfortably enough. With the original 10 videos it was only 15%, which didn't work. (LESSONS → "YouTube share too low for the mixing rule".)
 - **Quota:** YouTube gives each project 10,000 free **quota units** per day. A search costs 100 units, and fetching the statistics for up to 50 videos costs 1. So one run costs about 101 units, and we could run it about 99 times a day.
 - **Why the search query is fixed for now:** "AI generated dog memes" was a starting point for testing. More queries can be added later to get more variety.
 
 ### Images (not built yet)
+[↑ Back to contents](#contents)
 - AI-generated images will come from an image-generation service, which hasn't been chosen.
 - Images from Instagram and the web were added to the plan on 2026-11-15.
 - Instagram's API is closed to hobby projects (see "Why social platforms were ruled out" above), so this needs a different approach before it can be built.
 - The same meme can appear from two different sources with two different addresses. Our duplicate rule (A5 in §6) only catches identical addresses, so catching these needs a smarter tool, planned for later (§8).
 
 ## 5. Pipeline
+[↑ Back to contents](#contents)
 
 ### What "normalize" means here
+[↑ Back to contents](#contents)
 - Each of the five websites formats its feed a bit differently. For example, dates are written in different ways, and the article text is stored in different places.
 - **Normalizing** means converting all of them into one consistent shape: one simple dictionary per post, with the same keys every time.
 - After this step, nothing further down the pipeline (the database insert, the backend, the website) ever needs to know which website a post came from.
 - This is not the same as *database* normalization in CSC343, which is about splitting tables to avoid repeated data.
 
 ### Why fetching is split into two stages
+[↑ Back to contents](#contents)
 - **Stage 1** downloads the feed and saves the raw response to a file. This is the slow, expensive part, because it uses the internet (and, for YouTube, uses quota).
 - **Stage 2** reads that saved file and normalizes it. This is fast, free, and runs every time.
 - **Caching** means saving the result of an expensive step so it can be reused instead of repeated.
@@ -183,6 +254,7 @@
 - The first version of the script cached the **normalized** output instead. That meant changes to the normalize step silently had no effect, because the old cached result kept being reused. (LESSONS → "Stale cache of normalized output".)
 
 ### How the RSS script is organized
+[↑ Back to contents](#contents)
 These notes come from studying the reference version, `[AI GEN] fetch_rss.py`, before writing `fetch_rss.py`.
 
 ```
@@ -200,19 +272,23 @@ FEEDS dict (source name -> url)
 - `fetch_all_feeds` attaches the source name to every post, which is needed so the website can credit the original site.
 
 ### Options considered for when to normalize
+[↑ Back to contents](#contents)
 - **Normalize immediately, and only keep the clean version.** Simple, but if you later want a field you didn't keep, you have to download everything again.
 - **Keep the raw version and normalize from it** (what `fetch_rss.py` does now). Nothing is lost, and re-normalizing costs nothing.
 - **Collect everything first, then normalize it all at once.** No real benefit over normalizing as you go.
 - Speed wasn't the deciding factor. Every option handles each article once, and downloading the five feeds takes far longer than processing them. The real question was when to commit to a fixed format: early (simpler) or late (more flexible).
 
 ### Why generated files aren't in Git
+[↑ Back to contents](#contents)
 - The `*_output.json` files are created by running the scripts, so they can always be recreated.
 - They change on every run, which would fill the Git history with noise.
 - They contain other people's articles, which shouldn't be published in a public repository.
 
 ## 6. Database
+[↑ Back to contents](#contents)
 
 ### How the design questions started (2026-10-01)
+[↑ Back to contents](#contents)
 - The feed mixes four kinds of post, and they don't all have the same information:
 
 | Kind of post | Has article text | Has an image or video | Links to an original | Has views/likes |
@@ -225,6 +301,7 @@ FEEDS dict (source name -> url)
 - That raised two questions: how to store four different shapes in a database (answered by A1), and how to sort a feed when only videos have popularity numbers (answered by A2).
 
 ### A1 — One table for all posts (decided 2026-10-02)
+[↑ Back to contents](#contents)
 - **The options were:**
   - One table, with columns left empty when they don't apply. **(Chosen.)**
   - A separate table for each kind of post.
@@ -238,6 +315,7 @@ FEEDS dict (source name -> url)
 - **The CSC343 link:** this is called the "nulls approach" to subclasses (textbook §4.1.11). The course skips this section, but it's the standard way to store several related kinds of thing in one table.
 
 ### A2 — How the feed is ordered (decided 2026-10-07)
+[↑ Back to contents](#contents)
 - **The first idea was to sort by date, newest first.** It's simple, and it's how Instagram works.
 - **We measured it, and it failed.** RSS articles are a few days old, but YouTube search returns videos that are 1 to 3 years old. Sorted by date, all 10 videos landed at positions 58 to 67, the very bottom of the feed. (LESSONS → "Sorting the feed by `published_at`".)
 - **A popularity score didn't work either.** Only YouTube videos come with numbers (views, likes). Articles have none, so there's nothing to compare them by.
@@ -248,6 +326,7 @@ FEEDS dict (source name -> url)
   - If the posts were shuffled again on every request (for example with SQL's `ORDER BY random()`), page 2 would repeat some posts from page 1 and skip others.
 
 ### A3 — Category tags are not stored (decided 2026-10-07)
+[↑ Back to contents](#contents)
 - The original plan stored each article's tags in a `categories` column.
 - Measurements showed the tags weren't useful for anything:
   - 89% of RSS tags and 95% of YouTube tags were used exactly once.
@@ -257,6 +336,7 @@ FEEDS dict (source name -> url)
 - Dropping them doesn't save any YouTube quota, because they arrive in the same response as the data we do keep.
 
 ### A4 — The primary key (decided 2026-11-14)
+[↑ Back to contents](#contents)
 - **What a primary key is:** the column that identifies each row. No two rows can share a value, it can never be empty, and it should never change. Anything that needs to point at a specific post uses it. For example, the API might ask for "post #42", and a future `likes` table would record "this like belongs to post #42".
 - **Natural key or surrogate key?**
   - A **natural key** is a value the data already has. For posts, that's the `url`, since every article has its own.
@@ -278,6 +358,7 @@ FEEDS dict (source name -> url)
   - Neither applies here. We have one script writing to one database, and the feed shows every post publicly anyway.
 
 ### A5 — No duplicate posts (decided 2026-11-14)
+[↑ Back to contents](#contents)
 - **The problem:**
   - An RSS feed always shows the site's latest 10 or so articles. Each new article pushes the oldest one off the list.
   - So each time ingestion runs, most of the articles are ones we already have.
@@ -307,6 +388,7 @@ FEEDS dict (source name -> url)
   - Checked on 2026-11-18: none of the current RSS addresses include tracking codes like `?utm_source=...`. Those would have made one article look like two different addresses.
 
 ### A6 — How Python talks to the database (decided 2026-11-15)
+[↑ Back to contents](#contents)
 - **The basic idea:** Python and the database are separate programs, and in our case the database is on another computer (Supabase's server). Python needs a library that can connect to it, send it SQL, and turn the results back into Python values.
 - **The three options:**
   - **`psycopg` with plain SQL:** you write real SQL as a text string and hand it over. What you write is exactly what runs. **(Chosen.)**
@@ -326,26 +408,14 @@ FEEDS dict (source name -> url)
 - **Version note:** use `psycopg` (version 3), not the older `psycopg2`. Older tutorials and Supabase's sample code use `psycopg2`. The SQL is identical; only a few connection details differ.
 
 ### Where Supabase fits, given we chose psycopg
+[↑ Back to contents](#contents)
 - **psycopg is how Python talks to the database. Supabase is where the database lives.**
 - Postgres has to be running on some computer at all times, waiting for queries. psycopg is only the library our scripts use to reach it.
 - We could run Postgres on a laptop for practice, but a public website needs the database reachable at all times, including when the laptop is closed.
 - Supabase runs that server for us, gives us a connection address, and provides a website (the dashboard) with a SQL editor for looking at the data.
 
-### Feed ordering in detail (decided 2026-10-07)
-- **The rule:** posts are mixed randomly, with no more than 4 in a row from the same kind of source. Within those limits the mix is random, for example 2 articles, then 1 video, then 1 article.
-- **Why it runs in Python and not in SQL:** "no more than 4 in a row" depends on what has already been placed. That's step-by-step logic, which SQL handles badly. This is a real case of SQL being the wrong tool.
-- **Why it runs on the database and not on the JSON files:** the JSON files only contain the latest download. The database contains everything collected so far, and the whole feed needs mixing.
-- **Why every position is recalculated on each run:** it's instant at our size, and it means the mixing algorithm can be adjusted at any time without downloading anything.
-- **The ratio requirement:** for there to never be more than 4 articles in a row, at least 1 post in 5 must be a video, which is 20%. With 57 articles and 10 videos it was only 15%: the 15 groups of articles needed 14 videos between them, but only 10 existed, so the last 13 articles would have ended up in one long unbroken run. Raising YouTube to 30 videos fixed this.
-- **Still to design:** what the algorithm should do when one source runs out. Running out gracefully is fine, but it should be a deliberate choice.
-- **A known rough edge:** if the feed is reshuffled while someone is scrolling, their next page comes from the new order, so they might see a repeat or miss a post. This is acceptable because reshuffles happen only every few hours. Revisit it if it becomes noticeable.
-- **How pages are loaded:**
-  - `ORDER BY feed_position LIMIT 20 OFFSET (page - 1) * 20`
-  - `LIMIT 20` means "return at most 20 rows", and `OFFSET 40` means "skip the first 40 first."
-  - `OFFSET` gets slower on huge tables, because the database still walks past every skipped row. At our size that doesn't matter.
-  - The alternative, **cursor pagination** ("give me the 20 posts after position 340"), scales better, but it would change how the website asks for pages. So we only switch if it's ever needed.
-
 ### Columns in detail (decided 2026-11-18)
+[↑ Back to contents](#contents)
 
 **Which columns must have a value (`NOT NULL`):**
 - **`NOT NULL`** means every row must have a value in that column. The database rejects any post that leaves it empty.
@@ -405,6 +475,7 @@ FEEDS dict (source name -> url)
 - An optional rule was discussed but not added: "if `source_type` is `youtube`, then `video_id` must not be NULL." It's the same kind of CHECK as the title rule, and could be added later.
 
 ### Supabase setup in detail (Phase B, 2026-11-15)
+[↑ Back to contents](#contents)
 - **Connection options in the Supabase dashboard** (Connect → Direct):
   - **Direct connection** often only works over **IPv6**, a newer kind of internet address that many home and university networks don't support yet. It fails with a vague "can't connect" error.
   - **Transaction pooler** is designed for short-lived cloud functions, and doesn't support some features psycopg uses.
@@ -427,12 +498,14 @@ FEEDS dict (source name -> url)
 - **Testing:** `helloworld.py` connects and runs `SELECT version();`. If it prints something like `PostgreSQL 17.x`, the connection works.
 
 ### Phase C — why the schema is a file
+[↑ Back to contents](#contents)
 - A **schema** is the definition of a database's tables: their columns, types and rules.
 - It's saved in `schema.sql` in the project, rather than only typed into Supabase's website, because:
   - It's saved in Git, so changes can be reviewed and undone.
   - The table can be rebuilt from scratch at any time, on Supabase or any other Postgres server.
 
 ### Phase D — the insert script in detail
+[↑ Back to contents](#contents)
 - **What it does:** reads both normalized JSON files and saves every post into `posts`.
 - **Why `""` is converted to `None` first:** see "Why missing values are NULL" above.
 - **Why it checks `value == ""` and not `not value`:** in Python, `not value` is also true for `0`. Using it would turn a video's comment count of 0 into NULL, but 0 is a real count.
@@ -458,6 +531,7 @@ FEEDS dict (source name -> url)
 - **Why `published_at` doesn't need converting:** it's stored in the JSON as text in a standard format, like `"2025-06-30T17:43:32Z"`. Postgres understands that format and converts it to a `TIMESTAMPTZ` itself.
 
 ### Phase D — questions that came up while writing it (2026-11-24 to 11-26)
+[↑ Back to contents](#contents)
 
 These are the points that took a chat explanation to make sense. They're written as questions so they're easy to find again.
 
@@ -532,7 +606,7 @@ These are the points that took a chat explanation to make sense. They're written
 | Group | Examples | psycopg class | Caught now? |
 |---|---|---|---|
 | Table rules | CHECK, NOT NULL, UNIQUE (made a quiet skip by `ON CONFLICT`), foreign key | `IntegrityError` | ✅ |
-| Broken values | an unreadable date, a number too big for its column | `DataError` | ❌ (still undecided) |
+| Broken values | an unreadable date, a number too big for its column | `DataError` | ✅ (added 2026-11-27) |
 | Mistakes in our code | a SQL typo, a wrong column name | `ProgrammingError` | ❌ on purpose. Every post would fail, so a loud crash is better. |
 | Outside problems | the connection drops, Supabase pauses | `OperationalError` | ❌ A savepoint can't help, because the whole transaction is lost. Rerun the script; it's idempotent. |
 
@@ -541,9 +615,16 @@ These are the points that took a chat explanation to make sense. They're written
   - **IntegrityError** means "the value is fine, but a table rule says no". Postgres error codes starting with `23` belong to it.
   - **DataError** means "the value itself is broken". Codes starting with `22` belong to it.
   - We confirmed it in Python: `CheckViolation` and `NotNullViolation` are both subclasses of `IntegrityError`.
+- **What is a `DataError`, and why would it matter here? (asked 2026-11-27)**
+  - It's raised when a value can't be turned into the column's type at all. Examples: `published_at = "last Tuesday"`, which isn't a readable date, or a `view_count` too large for `BIGINT`.
+  - Today's data doesn't trigger it, because the feeds send dates in a standard format. A future feed might not.
+  - If it isn't caught, it gets past the `except`, crashes the script, and rolls back the outer transaction, so **no** posts are saved. That's exactly what the savepoints are meant to prevent.
+  - Recommendation: catch both, with a tuple after `except`.
+  - **Decided 2026-11-27: catch both.** `except (psycopg.errors.IntegrityError, psycopg.errors.DataError) as e:`. The alternative, catching only `IntegrityError`, was rejected because one unreadable date from a future feed would lose the entire batch. Code mistakes (`ProgrammingError`) and connection drops (`OperationalError`) are still deliberately not caught.
 - **What's `cur.rowcount`?** An **attribute** (a stored value, read without brackets), not a method. It holds the number of rows the last `execute` affected: 1 if the post went in, 0 if `ON CONFLICT` skipped it. It's part of Python's DB-API standard, so `sqlite3` has it too.
 
 ### Phase E — questions that came up (2026-11-27)
+[↑ Back to contents](#contents)
 - **How do I preview the table, like pandas' `.head()`?**
   - **Table Editor** (left sidebar, then `posts`) shows the table as a grid you can scroll, sort and filter. No SQL is needed.
   - **SQL Editor** (left sidebar): `SELECT * FROM posts ORDER BY id LIMIT 5;`. `LIMIT 5` is the `.head()` part.
@@ -569,6 +650,7 @@ These are the points that took a chat explanation to make sense. They're written
   - `SELECT pg_typeof(published_at) FROM posts LIMIT 1;` should return `timestamp with time zone`.
 
 ### Phase E — results (2026-11-27)
+[↑ Back to contents](#contents)
 - **`insert_posts.py`, first run:** 87 posts in the files, 87 inserted, 0 already in the table, 0 rejected.
 - **Second run:** 0 inserted and 87 already in the table. This confirms the insert is **idempotent** (safe to rerun) through `ON CONFLICT (url) DO NOTHING`.
 - **`COUNT(*)`:** 87.
@@ -576,11 +658,88 @@ These are the points that took a chat explanation to make sense. They're written
 - **`pg_typeof(published_at)`:** `timestamp with time zone`. Postgres converted the JSON's date text (such as `"2025-06-30T17:43:32Z"`) into a real timestamp by itself, so dates can be sorted and compared with no conversion in Python.
 
 ### Phase E — why these checks
+[↑ Back to contents](#contents)
 - **The row count should equal the number of posts in the files (87).** If it's lower, some posts were skipped or dropped, and the script's report should explain which.
 - **Running the script a second time should add 0 posts.** This is the real test of A5: every post is already there, so every insert should be skipped.
 - **`published_at` should come back as a date, not text.** This confirms Postgres understood the date format.
 
+### Reshuffle — the feed ordering rule (decided 2026-10-07)
+[↑ Back to contents](#contents)
+- **The rule:** posts are mixed randomly, with no more than 4 in a row from the same kind of source. Within those limits the mix is random, for example 2 articles, then 1 video, then 1 article.
+- **Why it runs in Python and not in SQL:** "no more than 4 in a row" depends on what has already been placed. That's step-by-step logic, which SQL handles badly. This is a real case of SQL being the wrong tool.
+- **Why it runs on the database and not on the JSON files:** the JSON files only contain the latest download. The database contains everything collected so far, and the whole feed needs mixing.
+- **Why every position is recalculated on each run:** it's instant at our size, and it means the mixing algorithm can be adjusted at any time without downloading anything.
+- **The ratio requirement:** for there to never be more than 4 articles in a row, at least 1 post in 5 must be a video, which is 20%. With 57 articles and 10 videos it was only 15%: the 15 groups of articles needed 14 videos between them, but only 10 existed, so the last 13 articles would have ended up in one long unbroken run. Raising YouTube to 30 videos fixed this.
+- **Still to design:** what the algorithm should do when one source runs out. Running out gracefully is fine, but it should be a deliberate choice. *(Resolved 2026-11-28: see "Reshuffle — the algorithm" below.)*
+- **A known rough edge:** if the feed is reshuffled while someone is scrolling, their next page comes from the new order, so they might see a repeat or miss a post. This is acceptable because reshuffles happen only every few hours. Revisit it if it becomes noticeable.
+- **How pages are loaded:**
+  - `ORDER BY feed_position LIMIT 20 OFFSET (page - 1) * 20`
+  - `LIMIT 20` means "return at most 20 rows", and `OFFSET 40` means "skip the first 40 first."
+  - `OFFSET` gets slower on huge tables, because the database still walks past every skipped row. At our size that doesn't matter.
+  - The alternative, **cursor pagination** ("give me the 20 posts after position 340"), scales better, but it would change how the website asks for pages. So we only switch if it's ever needed.
+
+### Reshuffle — the algorithm (decided 2026-11-27 to 11-28)
+[↑ Back to contents](#contents)
+- This is how `feed_position` gets decided. It answers the "still to design" item in "Reshuffle — the feed ordering rule" above.
+- **Decided 2026-11-27: the piles are kept in a dict keyed by `source_type`.** For example `{"rss": [...], "youtube": [...]}`. The alternative was one variable per source (`rss_pile`, `youtube_pile`). It was rejected because adding `llm` later would mean rewriting the logic. With a dict, a new source type just works, and it's no harder to write now. (This is a "cheap now, painful later" choice.)
+- **The exact feasibility formula (worked out 2026-11-27, after the user asked whether math could guarantee the rule):**
+  - Let **L** be the size of the biggest pile and **S** the total of all the other piles. An order with no more than 4 in a row exists **if and only if L ≤ 4 × (S + 1)**.
+  - Why: the S other posts act as separators and create S + 1 gaps. Each gap can hold at most 4 posts from the big pile.
+  - Example: 57 RSS and 30 YouTube gives 57 ≤ 4 × 31 = 124, so a valid order exists. 100 RSS and 10 YouTube gives 100 > 44, so **no** order can work, whatever the algorithm.
+  - This is the exact version of the "YouTube must be at least 20%" rule above. The 20% figure was an approximation.
+  - The user's point: "accept a long run at the end when a pile runs out" was a weaker solution than needed. If the algorithm checks the formula on the remaining piles before every pick, and only picks piles that keep it true, it can never end up with one pile left over. Every pile still runs out eventually; what's avoided is one pile being left alone with more than 4 posts.
+- **Walkthrough of where the formula comes from (the user asked for the reasoning, not just the answer):**
+  1. A run of articles (R) only ends when a non-article comes next, so every other post acts as a **wall**.
+  2. Walls create gaps, and there's always one more gap than walls. For example, 2 videos give `___ Y ___ Y ___`, which is 3 gaps.
+  3. Each gap holds at most 4 articles, because 5 would be 5 in a row. With 2 videos, the most that fits is `RRRR Y RRRR Y RRRR`, which is 12.
+  4. So S walls make S + 1 gaps, and the biggest pile fits only if L ≤ 4 × (S + 1). With 30 videos, that's 31 gaps × 4 = 124 articles at most.
+- **The user's own idea was to divide the biggest pile by the other pile.** The ratio is a good rough check, and the reasoning behind it (the smaller pile gets used up first and the big one is left over) is right. It's off in two ways:
+  - It misses the "+1" gap at the edges, so it's slightly too strict. Example: 8 R and 1 Y has a ratio of 8, which it calls impossible, but `RRRR Y RRRR` works.
+  - It must compare against **all** other piles combined, not each pile separately. Example: 40 R, 5 Y and 5 LLM. 40 ÷ 5 = 8 says impossible, but there are 10 walls, so 11 gaps × 4 = 44 ≥ 40, and it works.
+- **Why the algorithm checks the formula before every pick:** knowing a valid order exists doesn't mean random picking will find it. Example: 6 R and 1 Y is possible (`RRR Y RRR`), but if the video is picked first, 6 articles are left with nothing to separate them. Applying the same formula to the remaining posts before each pick rules this out: picking Y first would leave 6 R and 0 others, and 6 > 4 × 1, so Y isn't allowed yet.
+- **"If YouTube were almost as big as RSS, couldn't the walls themselves become long runs of videos?" (asked 2026-11-28)**
+  - Yes, they could, so the walls need a limit too. That limit is already in the algorithm, because the "not 5 in a row" check applies to **every** pile, not just the biggest one.
+  - The formula and the algorithm do two different jobs. The formula answers "is a valid order possible?", and it only needs to check the biggest pile, because that's the hardest to fit. If it fits, the smaller piles fit automatically. Example: 57 R and 56 Y gives 57 ≤ 228 for RSS and 56 ≤ 232 for YouTube.
+  - The algorithm doesn't anchor to any pile. At each pick it looks at the last 4 posts placed, whatever pile they came from, and rules out a pile that would make 5 in a row. So with 57 R and 56 Y, both piles break each other up, giving something like `R Y Y R Y R R R Y Y Y R ...`.
+  - The "walls and gaps" picture was a way of counting, to prove an order exists. It isn't how the feed is built.
+- **"How close was my ratio idea? Isn't this the pigeonhole principle?" (asked 2026-11-28)**
+  - The user had the core insight: a ratio of about 4 decides whether it's possible, because the smaller pile runs out first. They also caught that the walls need limiting, and that a guarantee was possible instead of accepting a long run.
+  - What was missing: the +1 edge gap, counting all other piles together as walls, and the algorithm itself. The algorithm is a known pattern, a **greedy algorithm with a feasibility check**. It isn't something you'd normally derive quickly; it's recognised from the problem's shape.
+  - Yes, it's the **pigeonhole principle**. The gaps (holes) come from the smaller pile: 30 videos make 31 gaps. The 57 articles are the pigeons, and each hole holds at most 4. If 57 > 4 × 31, some gap must get 5. So it's "57 articles into 31 gaps", not "57 gaps".
+  - Terminology: dividing one pile by another is a **ratio**. **Modulo** is the remainder after division, a different operation.
+- **Decided 2026-11-28 (the user accepted the proposal):** build the order one post at a time; pick a pile at random, weighted by how many posts it has left; rule out any pile that would make 5 in a row or break the formula for what remains; check the formula once at the start and print a warning if it fails.
+
+### Reshuffle — the script plan (`reshuffle.py`, planned 2026-11-28)
+[↑ Back to contents](#contents)
+- **Stage 1, read:** `SELECT id, source_type FROM posts`. `cur.fetchall()` returns a list of tuples, such as `[(1, 'youtube'), (2, 'rss')]`. Test: 87 rows.
+- **Stage 2, piles:** a dict mapping each `source_type` to a list of `id`s, with each list shuffled by `random.shuffle` (which shuffles in place and returns `None`). Test: 57 and 30.
+- **Stage 3, the upfront check:** L = the biggest pile and S = the total minus L. If L > 4 × (S + 1), print a warning, because no valid order exists.
+- **Stage 4, the greedy loop:** until every pile is empty:
+  - Find the allowed piles: not empty, wouldn't make 5 in a row, and leave the remaining posts still finishable.
+  - Pick one with `random.choices(names, weights=sizes)`, which favours bigger piles.
+  - `.pop()` an `id` onto the `order` list, and update the last pile used and the current run length.
+- **Why "still finishable" must account for the current run:** with the plain formula, being 4 articles into a run with 4 articles and 0 videos left passes (4 ≤ 4 × 1), but the next article would be the 5th in a row. If the biggest remaining pile is the one currently running, its first gap only has `4 − current run` slots left. This check goes in its own function so it can be tested alone.
+- **Stage 5, offline testing:** run the algorithm on fake piles many times (1,000 runs) with a checker that confirms no run is longer than 4. Include hard cases: 57/12 (just possible), 6/1, and 100/10 (impossible, so the warning should fire). The reason is the same as testing an ML model on held-out data: check it on cases you control before trusting it on real data.
+- **Stage 6, write:** in one transaction, run `UPDATE posts SET feed_position = %s WHERE id = %s` for each post, numbered with `enumerate(order, start=1)`. One transaction means a visitor sees either the whole old order or the whole new one.
+
+### Reshuffle — questions that came up while writing it (2026-11-28)
+[↑ Back to contents](#contents)
+- **Does the read in stage 1 need `with conn.transaction()`? Is it a transaction?**
+  - Technically every statement runs inside a transaction. If you don't start one, psycopg starts a hidden one. But transactions exist to group **changes**, and a `SELECT` changes nothing, so there's nothing to commit or roll back.
+  - Stage 1 needs only `with connect`, `with cursor`, `execute` (one argument, the SQL, because there are no values to pass) and `fetchall()`. There's no loop, no `try` and no `conn.transaction()`. The first draft had copied the insert script's block, which doesn't fit here.
+- **Does stage 6 (the write) need savepoints like the insert script?**
+  - No, it needs the opposite. If one UPDATE fails, **everything** should be undone, because a half-updated feed would mix new and old positions, which could clash.
+  - The insert script wanted partial success (86 good posts are better than 0). The reshuffle wants all or nothing.
+  - So it uses one plain transaction with no savepoints. `with psycopg.connect(...)` already provides that, and an explicit `with conn.transaction():` is optional but makes it visible.
+- **How do I store the result of a `SELECT`? Where does `fetchall()` come in?**
+  - `cur.execute(...)` only sends the query. The results come back and wait on the cursor; `execute` doesn't hand them over.
+  - `cur.fetchall()` collects every waiting row and **returns** them as a list of tuples, such as `[(1, 'youtube'), (2, 'rss')]`. Assign it to a variable, straight after the `execute`, inside the cursor block, because the cursor closes when that block ends.
+  - `cur.fetchone()` collects just one row. `helloworld.py` used it to get the Postgres version.
+  - A `with` block doesn't hide variables. A variable created inside it still exists afterwards, so the rows can be used by the algorithm outside the database block.
+- **Suggested structure:** one `with connect` block to read, then the piles and the algorithm as plain Python outside any database block, then a second `with connect` block to write. The connection is only open while it's needed, and the algorithm can be tested without the database.
+
 ## 7. Project history
+[↑ Back to contents](#contents)
 
 - **2026-09-18:** planned as an aggregator of existing content from Reddit, Instagram, TikTok and Facebook.
 - **2026-09-19:** switched to generating content with AI, after every major platform turned out to block access (§4). YouTube was kept for video.
@@ -592,6 +751,7 @@ These are the points that took a chat explanation to make sense. They're written
 - **2026-11-18:** kept the Ireland region. Wrote and ran `schema.sql`. Chose to filter bad posts in Python. Rewrote REFERENCE and NOTES so REFERENCE holds the one-line decisions and NOTES holds the full context.
 
 ## 8. Future ideas
+[↑ Back to contents](#contents)
 
 These were explored out of interest. None are part of the first version.
 - **Search by meaning (RAG-style semantic search):** convert each post's text into an **embedding** (a list of numbers representing its meaning), store those in a vector database such as Chroma, and let visitors search by meaning rather than exact words. This is the best fit of these ideas, at roughly 1–2 extra days.
@@ -601,12 +761,14 @@ These were explored out of interest. None are part of the first version.
 - **Fine-tuning a model:** training a model on examples of what's funny. This is the weakest fit, because it needs a large labeled dataset and expensive hardware. Skipped.
 
 ## 9. Timeline estimate
+[↑ Back to contents](#contents)
 
 - Written on 2026-09-18, before the switch to AI generation: about 3 to 6 focused days for the first version.
 - The biggest risk was judged to be putting the site online (deployment), not writing the code. That still seems true.
 - Switching to AI generation removed the work of connecting to Reddit, but added the work of connecting to AI services. Revisit the estimate once those services are chosen.
 
 ### Progress estimate (2026-11-27): about 30% done
+[↑ Back to contents](#contents)
 - "Done" means the first public version: a live infinite-scroll feed of RSS, YouTube, AI text and AI images, filtered, labeled, and updating on a schedule.
 - The percentages are weighted by **effort**, not by the number of steps. They're a judgement, roughly ±10%.
 
@@ -632,6 +794,7 @@ These were explored out of interest. None are part of the first version.
 ---
 
 ## Glossary
+[↑ Back to contents](#contents)
 
 - **API:** a defined way for one program to ask another for data, instead of reading its web pages.
 - **Attribute vs method:** a method does something and is called with brackets (`cur.execute(...)`). An attribute is a stored value read without brackets (`cur.rowcount`).
@@ -651,6 +814,7 @@ These were explored out of interest. None are part of the first version.
 - **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
 - **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
 - **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres has hash indexes based on the same idea, but its default index type is a B-tree.
+- **Greedy algorithm:** an algorithm that builds a result one step at a time, making a good local choice at each step. With a **feasibility check**, it also refuses any choice that would make finishing impossible. The reshuffle uses this.
 - **Header:** extra information sent along with a web request, such as the User-Agent.
 - **Idempotent:** an operation that leaves the same result whether it runs once or many times. `INSERT ... ON CONFLICT DO NOTHING` makes ingestion idempotent.
 - **Index:** a sorted lookup the database keeps so it can find rows quickly, like the index at the back of a textbook. It's a separate object from the table, created with `CREATE INDEX`. `UNIQUE` and `PRIMARY KEY` create one automatically. Every insert has to update every index, so each one slows writes down a little. Not the same as a Python list index, which is just a position number.
@@ -664,6 +828,7 @@ These were explored out of interest. None are part of the first version.
 - **NULL:** SQL's marker for "no value." It's not the same as `""` or `0`. NULL is never equal to anything, even another NULL, which is why `UNIQUE` allows many NULLs. Test for it with `IS NULL`, not `= NULL`. psycopg turns Python's `None` into NULL.
 - **Normalization (data):** converting data from many differently formatted sources into one consistent shape. Not the same as database normalization in CSC343.
 - **ORM:** Object-Relational Mapper, such as SQLAlchemy. Python classes stand in for tables, and the library writes the SQL.
+- **Pigeonhole principle:** if more items go into holes than the holes can hold, some hole must overflow. Example: 57 articles can't fit into 31 gaps of 4 if 57 > 124. It's the basis of the reshuffle's feasibility formula.
 - **Primary key:** the column chosen as each row's official identifier. It must be unique, never empty, and should never change.
 - **Race condition:** a bug where the result depends on the timing of two overlapping operations, such as two runs both checking "does this url exist?" before either inserts.
 - **Redirect:** a website's response saying "this has moved, go here instead."
