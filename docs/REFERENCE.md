@@ -277,6 +277,7 @@
 - It's built in 6 stages: read, piles, upfront check, greedy loop, offline test, write.
 - **Read:** `cur.execute` sends `SELECT id, source_type FROM posts`, and `cur.fetchall()` returns the rows as a list of tuples. Store that in a variable; it stays usable after the `with` block ends.
 - Reading needs no explicit transaction, because a `SELECT` changes nothing.
+- **Piles:** loop over the rows. If a `source_type` isn't a key yet, set it to an empty list. Then, for every row, append the `id` to that key's list.
 - **Offline test:** the algorithm is tested on fake piles 1,000 times before it touches the database.
 - **Write:** the new positions are written with `UPDATE` in one transaction, so the feed is never half old order and half new.
 - That transaction has no savepoints. If one update fails, all of them are undone, which is the opposite of the insert script.
@@ -301,7 +302,7 @@
 - [ ] The frontend: React infinite-scroll feed
 
 **Housekeeping**
-- [ ] Recreate the venv, because its `pip.exe` points at the project's old folder (see LESSONS)
+- [ ] **Urgent, it blocks running scripts:** recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
 
 **Done**
 - [x] `insert_posts.py` catches both `IntegrityError` and `DataError` (2026-11-27)

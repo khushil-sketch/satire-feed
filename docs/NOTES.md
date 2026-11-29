@@ -736,6 +736,44 @@ These are the points that took a chat explanation to make sense. They're written
   - `cur.fetchall()` collects every waiting row and **returns** them as a list of tuples, such as `[(1, 'youtube'), (2, 'rss')]`. Assign it to a variable, straight after the `execute`, inside the cursor block, because the cursor closes when that block ends.
   - `cur.fetchone()` collects just one row. `helloworld.py` used it to get the Postgres version.
   - A `with` block doesn't hide variables. A variable created inside it still exists afterwards, so the rows can be used by the algorithm outside the database block.
+- **Building the piles dict: the first draft's four bugs (2026-11-28)**
+  - **`row[2]` for the id:** each row is `(id, source_type)`, and positions start at 0, so the id is `row[0]`. `row[2]` crashes with `IndexError`.
+  - **`source_id_map[source_type] == []`:** `==` compares and throws the answer away, so nothing is stored. `=` assigns. Without the assignment, the key never exists, and the append crashes with `KeyError`.
+  - **Appending only in an `else`:** the first post of each type creates the list but is never appended, giving 56 and 29 instead of 57 and 30. The `if` should only create the list when needed; the append goes after it and runs for every row.
+  - **`.value().append(id)`:** `.value()` doesn't exist. `source_id_map[source_type]` already is the list, so call `.append` on it directly. (`.values()` returns all of a dict's values at once, which is a different thing.)
+  - Also: don't name a variable `id`, because it hides Python's built-in `id()` function. Use `post_id`.
+  - Neater: `for post_id, source_type in rows:` unpacks each tuple in the `for` line, so no positions are needed.
+- **"Why would the piles dict only have 2 items, when there are 87 posts?"**
+  - The keys are the **source types**, not the posts. Every row's `source_type` is either `"rss"` or `"youtube"`. The first row of each type creates the key, and every later row appends to that same list.
+  - Result: `{"rss": [57 ids], "youtube": [30 ids]}`. All 87 posts are inside the two lists. When `llm` arrives, it becomes a 3rd key.
+  - Test: `for source_type in source_id_map: print(source_type, len(source_id_map[source_type]))`. Looping over a dict gives its keys. The output order follows the order the keys were first added.
+- **"Why does `import psycopg` fail with `ImportError: no pq wrapper available ... libpq library not found`?" (asked 2026-11-29)**
+  - The traceback's file paths show which Python ran the script: `C:\Users\khush\AppData\Roaming\Python\Python315\...`. That's the **global** Python 3.15 on this computer, not the project's venv (which would show `build#1\venv\Lib\site-packages\...`).
+  - psycopg needs **libpq**, Postgres's own C library for talking to the server. It can get it in three ways: `psycopg_c` (built yourself), `psycopg_binary` (a copy bundled inside the package), or a libpq already installed on the computer. The venv has `psycopg_binary`, because `requirements.txt` says `psycopg[binary]`. The global Python only has plain `psycopg`, so all three attempts failed.
+  - Why the venv wasn't used: it's broken. `venv\pyvenv.cfg` says it was built from Python 3.13 at `C:\Users\USER\...`, a Windows user folder that no longer exists on this machine (the user is now `khush`). With no working venv, VS Code fell back to the global Python.
+  - The error is misleading because it says "libpq not found", which sounds like a missing Postgres install. The real cause is that the wrong Python ran.
+  - **Rule:** when an import fails, read the file paths in the traceback first. They show which Python, and which packages folder, was used.
+  - Fix: recreate the venv from the Python that exists now, reinstall `requirements.txt`, and select the venv's Python in VS Code (see REFERENCE §7 Housekeeping).
+- **"Why does `.\venv\Scripts\Activate.ps1` fail with 'running scripts is disabled on this system'?" (asked 2026-11-29)**
+  - `Activate.ps1` is a PowerShell script. Windows has a setting called the **execution policy** that decides whether PowerShell may run script files at all. A fresh Windows user profile starts at `Restricted`, which blocks every script.
+  - It had worked before because the old profile's policy had been changed. The new profile (the same reset that broke the venv) started from the default again.
+  - Fix, once per Windows user: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. `RemoteSigned` lets scripts you created on this computer run, but blocks scripts downloaded from the internet unless they're signed. `-Scope CurrentUser` changes it only for you, so no admin rights are needed.
+  - Activating is a convenience, not a requirement. It only puts the venv's Python first in the terminal's search path. Running `.\venv\Scripts\python.exe reshuffle.py` uses the venv without activating.
+- **"The Python 3.13 download page only offers an 'XZ compressed source tarball'. How do I install that?" (asked 2026-11-29)**
+  - You don't. A **source tarball** is Python's raw C source code in a compressed archive. Turning it into a working `python.exe` means compiling it yourself with Microsoft's C compiler, which is a large job meant for people building Python itself.
+  - Older Python versions go into "security fixes only" mode, and from then on python.org publishes source releases only, with no Windows installer. That's why that release page has no `.exe`.
+  - Get a ready-built 3.13 instead: an older 3.13 release on python.org whose Files table lists "Windows installer (64-bit)", or `winget install Python.Python.3.13`, or "Python 3.13" from the Microsoft Store. The Microsoft Store version is what the old venv was built from (its path contained `WindowsApps`).
+- **"What's wrong with `for source_type, post_id in source_id_map:` when shuffling the piles?" (asked 2026-11-29)**
+  - Looping over a dict gives **only its keys**, one at a time: `"rss"`, then `"youtube"`. There's no second value to put into `post_id`.
+  - Python then tries to unpack the string itself into two variables. `"rss"` has 3 characters, so this crashes with `ValueError: too many values to unpack (expected 2)`.
+  - The mix-up: `for post_id, source_type in rows:` worked earlier because each **row** is a 2-item tuple. A dict isn't a list of pairs.
+  - Three ways to loop over a dict: `for key in d` gives the keys, `for value in d.values()` gives the values, and `for key, value in d.items()` gives pairs. Here the value is a whole pile (a list of ids), not one `post_id`.
+  - For the shuffle, only the key is needed, because `source_id_map[source_type]` looks up the pile. `random.shuffle` shuffles that list in place, and the script also needs `import random` at the top.
+- **"For stage 3, should I loop over the dict, put each pile's size in a dict, then take the max as S and the rest as L?" (asked 2026-11-29)**
+  - The approach is right, with two fixes.
+  - **L and S were swapped.** L is the **biggest** pile (the max), and S is everything else (total − L). Example: L = 57 (rss) and S = 30, so 57 ≤ 4 × 31 = 124.
+  - **Use a list, not a dict.** Only the sizes matter now, not which pile they belong to, so a plain list like `[57, 30]` is enough. `.append` is a list method; dicts don't have it.
+  - Python's built-in `max(list)` and `sum(list)` do the rest, with no extra loops. `len(rows)` already gives the total too (87).
 - **Suggested structure:** one `with connect` block to read, then the piles and the algorithm as plain Python outside any database block, then a second `with connect` block to write. The connection is only open while it's needed, and the algorithm can be tested without the database.
 
 ## 7. Project history
@@ -811,7 +849,9 @@ These were explored out of interest. None are part of the first version.
 - **Embedding:** a list of numbers that represents the meaning of a piece of text, so texts with similar meanings have similar numbers.
 - **Encoding:** the rule for turning characters into bytes in a file. UTF-8 handles every character; Windows' older default, cp1252, doesn't.
 - **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
+- **Execution policy (PowerShell):** a Windows setting that decides whether PowerShell may run script files (`.ps1`). The default, `Restricted`, blocks them all. `RemoteSigned` allows your own scripts and blocks unsigned downloaded ones.
 - **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
+- **Global Python vs venv Python:** the global Python is installed once for the whole computer. A venv's Python is the project's own. Which one runs depends on the interpreter selected in VS Code or the terminal; a traceback's file paths reveal which it was.
 - **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
 - **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres has hash indexes based on the same idea, but its default index type is a B-tree.
 - **Greedy algorithm:** an algorithm that builds a result one step at a time, making a good local choice at each step. With a **feasibility check**, it also refuses any choice that would make finishing impossible. The reshuffle uses this.
@@ -820,6 +860,7 @@ These were explored out of interest. None are part of the first version.
 - **Index:** a sorted lookup the database keeps so it can find rows quickly, like the index at the back of a textbook. It's a separate object from the table, created with `CREATE INDEX`. `UNIQUE` and `PRIMARY KEY` create one automatically. Every insert has to update every index, so each one slows writes down a little. Not the same as a Python list index, which is just a position number.
 - **B-tree:** Postgres' default index type. It's a sorted tree, so it helps with both exact lookups and `ORDER BY`.
 - **IPv6:** a newer kind of internet address. Many home and university networks still only support the older IPv4.
+- **libpq:** Postgres's own C library for talking to a Postgres server. psycopg is built on it. `psycopg[binary]` bundles a copy, so nothing else needs installing.
 - **JSON:** a simple text format for data, readable by both Python and JavaScript.
 - **LLM:** large language model, an AI that reads and writes text, such as Claude or GPT.
 - **Named placeholder:** a placeholder like `%(title)s`. psycopg fills it by looking up the key `"title"` in the dict you pass. Compare `%s`, which is filled by position from a tuple or list. A missing key raises `KeyError`.
