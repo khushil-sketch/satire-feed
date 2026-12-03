@@ -270,7 +270,14 @@
 - The script checks the formula once at the start, and prints a warning if no valid order exists.
 - The order is built one post at a time. Each pick is random, weighted by how many posts each pile has left.
 - A pile is skipped for a pick if it's empty, if it would make 5 in a row, or if it would leave the remaining posts impossible to finish.
-- The "impossible to finish" check has to count the current run. Four articles into a run, the article pile only has 0 slots left in its current gap, not 4.
+- The "impossible to finish" check uses the plain formula on the piles left after the pick. It doesn't need to count the current run.
+- That's because the plain check and the 4-in-a-row rule together never let the loop reach a mid-run dead end. A brute-force test of every possible run confirmed it (changed 2026-12-02; the plan had said the run must be counted).
+- `reshuffle.py` now holds **two versions** of the loop, written by Claude at the user's request (2026-12-02), so they can be compared. The user will choose one.
+- **Version A (chunks, the user's design):** place 1–4 posts at a time from the biggest pile that isn't the last one used. The chunk size is random, chosen from the sizes that keep the order finishable.
+- Version A needs a stricter check. The pile just used can't go next, so if it's still the biggest, it must satisfy **L ≤ 4 × S**, not 4 × (S + 1).
+- **Version B (one at a time):** the design described in the bullets above.
+- If either version gets stuck (only possible when the upfront warning fired), the remaining posts go on the end in one line, so every post still gets a position.
+- Both versions passed an offline test of 89,100 runs on fake piles, with 2 and 3 piles, and never produced 5 in a row.
 
 #### How the script works
 [↑ Back to contents](#contents)
@@ -289,8 +296,10 @@
 
 **Now**
 - [ ] Commit and push the Phase D/E work
-- [ ] `reshuffle.py`, stages 1–2: read the posts and build the piles ← you are here
-- [ ] `reshuffle.py`, stages 3–5: the upfront check, the greedy loop, and offline testing
+- [x] `reshuffle.py`, stages 1–3: read the posts, build and shuffle the piles, and the upfront check (2026-12-02)
+- [x] `reshuffle.py`, stage 4: both versions of the greedy loop written and tested offline (2026-12-02)
+- [ ] Run `reshuffle.py` on the real data, read both versions, and choose one ← you are here
+- [ ] `reshuffle.py`, stage 5: offline testing, including a 3-pile case
 - [ ] `reshuffle.py`, stage 6: write `feed_position` and check it in Supabase
 
 **Next**
