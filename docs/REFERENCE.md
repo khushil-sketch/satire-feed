@@ -20,7 +20,7 @@
 - 📊 Overall, the first version is about **30% done** (estimated 2026-11-27). The next milestone is a working feed on your own computer, at about 55–60% (see NOTES §9).
 - ✅ Phase D: `insert_posts.py` inserted all 87 posts (57 RSS and 30 YouTube) with none rejected. A second run inserted 0, which confirms the script is safe to rerun (2026-11-27).
 - ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
-- ➡️ **Now: the reshuffle script, stage 1 (reading the posts).** It's the script that fills in `feed_position`. See "Reshuffle script" in §6. Commit the Phase D/E work too.
+- ➡️ **Now: the reshuffle script. Stages 1–4 are written; run it on the real data, then stage 5 (testing) and stage 6 (writing `feed_position`).** It's the script that fills in `feed_position`. See "Reshuffle script" in §6. Commit the Phase D/E work too.
 
 ## Contents
 - [How to use this file](#how-to-use-this-file)
@@ -278,6 +278,8 @@
 - **Version B (one at a time):** the design described in the bullets above.
 - If either version gets stuck (only possible when the upfront warning fired), the remaining posts go on the end in one line, so every post still gets a position.
 - Both versions passed an offline test of 89,100 runs on fake piles, with 2 and 3 piles, and never produced 5 in a row.
+- **Chosen: Version B (2026-12-04).** The user wrote it into `reshuffle.py` from memory, and Claude finished it at the user's request. Both versions, for reference, now live in `ai_gen_greedy_reshuffle_algo.py`.
+- The user's version passed the same kind of offline test: 44,610 runs, 0 failures.
 
 #### How the script works
 [↑ Back to contents](#contents)
@@ -298,7 +300,8 @@
 - [ ] Commit and push the Phase D/E work
 - [x] `reshuffle.py`, stages 1–3: read the posts, build and shuffle the piles, and the upfront check (2026-12-02)
 - [x] `reshuffle.py`, stage 4: both versions of the greedy loop written and tested offline (2026-12-02)
-- [ ] Run `reshuffle.py` on the real data, read both versions, and choose one ← you are here
+- [x] Choose a version: B, one post at a time. The user wrote it in `reshuffle.py`, and Claude finished it (2026-12-04)
+- [ ] Run `reshuffle.py` on the real data and read the printed order ← you are here
 - [ ] `reshuffle.py`, stage 5: offline testing, including a 3-pile case
 - [ ] `reshuffle.py`, stage 6: write `feed_position` and check it in Supabase
 

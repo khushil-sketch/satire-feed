@@ -846,6 +846,94 @@ These are the points that took a chat explanation to make sense. They're written
   - The `for` loop repeats that line `chunk_size` times. `i` isn't used; it's only there because a `for` loop needs a variable.
   - The pile shrinking is what makes the `while` loop end: once every pile is empty, there are 0 posts left.
   - That's also why each version starts with `copy_piles(...)`: without the copy, Version A would empty `source_id_map`, and Version B would get empty piles.
+- **"What's wrong with the type annotation in `def count_pile_size(source_id_map:dict) -> dict =`?" (asked 2026-12-03)**
+  - The annotation itself is fine. The bug is the `=` at the end: a `def` line must end with `:`. The `-> dict` part says what the function returns, and the `:` opens its body.
+  - Two more bugs in that function: `.items` needs brackets, `.items()`, because it's a method being called. Without them, Python tries to loop over the method itself and crashes with `TypeError: 'builtin_function_or_method' object is not iterable`. And the function needs `return pile_size` at the end, or it returns `None`.
+  - Optional, more precise annotations: `dict[str, list[int]]` for the input and `dict[str, int]` for the output. They say what's inside the dict. Python doesn't enforce annotations at all; they're notes for the reader and for VS Code.
+  - Follow-up, "is that level of detail a must?": no. Plain `dict`, or no annotation at all, runs the same. For a short script like this, simple is fine. Detailed annotations start to matter in the FastAPI backend, because FastAPI **does** read them, to check incoming requests and to shape the JSON it sends back. So that's where to practise them properly.
+- **"To weight the piles, do I total the sizes and divide each pile by the total? How do I use `random` for it?" (asked 2026-12-03)**
+  - The fraction idea is exactly right mathematically: 57 R and 30 Y gives R a 57/87 chance. But there's no need to calculate it. `random.choices` does the division internally, so you can pass the raw sizes as weights.
+  - It takes two lists, lined up by position: the options, and their weights. Example: `random.choices(["rss", "youtube"], weights=[57, 30])`. The first weight belongs to the first option.
+  - It returns a **list** (it can pick several at once), so take `[0]` to get the single pick.
+  - The weights are built **inside** the loop, every round, from the **allowed** piles only. The sizes shrink as posts are popped, and a refused pile must not be picked.
+- **"Isn't there a built-in function that does what `copy_piles` does?" (asked 2026-12-03)**
+  - Yes: `copy.deepcopy(source_id_map)`, after `import copy`. It copies the dict **and** every list inside it.
+  - The trap is `source_id_map.copy()` (or `dict(source_id_map)`). That's a **shallow** copy: a new dict, but its values are the **same** list objects as the original. Popping from `piles["rss"]` would also empty `source_id_map["rss"]`.
+  - Example: `a = {"rss": [1, 2]}`, `b = a.copy()`, `b["rss"].pop()`. Now `a["rss"]` is `[1]` too. With `deepcopy`, `a` stays `[1, 2]`.
+  - The hand-written loop is a deep copy done by hand: `list(...)` makes a new list for each pile. Either works; `deepcopy` is shorter.
+- **"What does `list(source_id_map[source_type])` do? Why not create an empty list and append to it?" (asked 2026-12-03)**
+  - `list(x)` builds a **new** list holding the same items as `x`. Example: `list([4, 9, 2])` gives a separate `[4, 9, 2]`.
+  - An empty list plus a `for` loop that appends each id gives exactly the same result. `list(...)` is just that loop written in one call, so either is fine.
+  - What would **not** work is `piles[source_type] = source_id_map[source_type]` with no `list(...)`. That doesn't copy anything; it gives the same list a second name, so popping from one empties both.
+- **"Is `MAX_RUN = 4` defining a variable?" (asked 2026-12-03)**
+  - Yes. Writing the name in ALL CAPS is a Python convention meaning "this is a **constant**: set it once at the top, never change it". Python doesn't enforce it; it's a signal to the reader.
+  - Why not just write `4` everywhere: a bare `4` in the code is a **magic number**. A reader can't tell what it means, and changing the rule to 3 in a row would mean hunting down every `4`. With `MAX_RUN`, it's one line to change, and every use says what it is.
+- **"Why is the `while` condition 'posts are left' and not the formula `L ≤ 4 × (S + 1)`?" (asked 2026-12-03)**
+  - A `while` condition answers one question: "is there still work to do?" Here the work is placing posts, so it keeps going while any pile has posts.
+  - The formula answers a different question: "is this **pick** safe?" So it belongs inside the loop, as a check on each candidate, not as the loop's stop condition.
+  - Using the formula as the condition would break in two ways:
+    - **It never stops.** With every pile empty, the formula gives 0 ≤ 4, which is true, so the loop would run forever. In fact the loop keeps the formula true on purpose, by refusing unsafe picks, so it's true on every round and can't signal "finished".
+    - **In the impossible case, it never starts.** With 100 R and 10 Y, the formula is false from the outset, so the loop body never runs and **no** post gets a position. The posts-left condition still runs, and the stuck fallback places everything.
+  - Rule: the loop condition describes **when the job is finished**. The rules about **how** to do each step go inside the loop.
+- **"What does `sizes_after[source_type] - 1` do?" (asked 2026-12-04)**
+  - It's a "what if" test. `sizes_after` is a copy of the pile sizes, e.g. `{"rss": 57, "youtube": 30}`. The line pretends one post was taken from this pile (57 becomes 56), so the formula can check whether the piles left over could still be finished.
+  - It's done on a **copy** so the real sizes don't change. Nothing has actually been picked yet; it's only a test.
+  - It subtracts from a **number**, so it's `- 1`, not `.pop()`. `.pop()` only works on lists. In the user's `generate_allowed_piles`, `pile_size_copy[source].pop()` would crash with `AttributeError: 'int' object has no attribute 'pop'`, because the sizes are ints.
+- **"Your `allowed` is a list; mine is a dictionary. Is that an issue?" (asked 2026-12-04)**
+  - It works, but a list is the better fit. `allowed` only needs to answer "which piles may I pick from?", which is a list of names, e.g. `["rss", "youtube"]`.
+  - `random.choices` wants a **list** of options and a **list** of weights, lined up by position. With a dict, you'd have to convert it first with `list(allowed_piles)` (which gives the keys).
+  - The user's dict stored `piles[source]` as each value, which is the pile's actual list of ids, not a copy (see the `list(...)` question above). Nothing uses those values, so they're just extra.
+  - If a dict is wanted, `{source_type: size}` would make sense, because the sizes are the weights. Then `list(d.keys())` are the options and `list(d.values())` are the weights. Either is fine; the list is the simpler one.
+- **"Should `constraint_check`'s parameter be called `pile_size`, to match the `pile_size` dict in `count_pile_size`, so I can track where that dict is used?" (asked 2026-12-04)**
+  - Yes, using the same name for the same **kind** of thing is good, clean practice. A reader sees `pile_size` anywhere and knows it means "a dict of source_type → number of posts".
+  - The misunderstanding to avoid: the matching names don't **link** the two. Each function's variables are **local**: they exist only inside that function (its **scope**). A parameter gets whatever value is passed in the call, whatever that value was called outside.
+  - Example: `constraint_check(pile_size_copy)` makes the parameter `pile_size` hold the **copy**, not the original. So the name says what kind of thing it is, not which specific dict it is.
+  - Watch for a near-clash: stage 3 already has `pile_sizes` (plural), which is a **list** of numbers. `pile_size` for a dict and `pile_sizes` for a list, side by side, is easy to mix up. Renaming the stage 3 list (e.g. `size_list`) would remove the confusion.
+  - **Decided (2026-12-04):** the user renamed the stage 3 list to `source_size`. `pile_size` now always means the dict.
+- **"If two or more piles tie for the largest, which one does `max` choose?" (asked 2026-12-04)**
+  - `max(source_size)` on a list of numbers returns the **number**, not a pile. With `[30, 30, 5]` it returns `30`, so with a tie there's nothing to choose: both piles give the same 30.
+  - The formula only needs that number: L ≤ 4 × (S + 1), where S is the total minus L. With `[30, 30, 5]`, L = 30 and S = 35. Which of the two 30s counts as "the biggest" makes no difference to the answer.
+  - When `max` **is** asked for an item (e.g. `max(["b", "a", "b"])` or with `key=`), it returns the **first** one it meets among equal ones. Claude's loop in `is_finishable` does the same, because it uses `>` and not `>=`, so a later equal pile never replaces the first.
+  - Claude's version only tracks **which** pile is biggest because Version A's chunk check needs it (`blocked_pile`). Even there, a tie can't change the answer: if the blocked pile ties with another, the rest already holds at least L posts, so both checks pass.
+  - **Trap for `constraint_check`:** with a dict, `max(pile_size)` compares the **keys**, not the sizes, so it returns `"youtube"`, the alphabetically last name. Use `max(pile_size.values())` and `sum(pile_size.values())` to get the numbers. (The user's `constraint_check` already avoids this: it copies the sizes into a list, `extract_size`, before calling `max`.)
+- **"Once I have the max pile, how do I remove it from the `extract_size` list? I can't pop. Can I subtract?" (asked 2026-12-04)**
+  - You can't subtract a number from a list. `extract_size - max_pile` crashes with `TypeError: unsupported operand type(s) for -: 'list' and 'int'`. `-` works on two numbers, not on a list and a number.
+  - It doesn't need removing at all. The goal is a **number**, "all the other posts": `sum(extract_size) - max_pile`. It's the same line as stage 3. Example: `[30, 12, 5]` gives 47 − 30 = 17.
+  - If you ever do need to remove by value, use `extract_size.remove(max_pile)`. `.remove(x)` deletes the first item **equal to** x, while `.pop(i)` deletes the item at **position** i. With a tie like `[30, 30, 5]`, `.remove(30)` takes out only one 30, which is correct. Then `sum(...)` of what's left gives the rest. That's two steps instead of one, so the subtraction is simpler.
+  - Shortcut for building the list: `list(pile_size.values())` does what the `for` loop does.
+  - **Two more things spotted in the same code (see next question for the rest):** `constraint_check` must end with `return` and the comparison (True or False), or it returns `None`, and `not None` is True. And in `generate_allowed_piles`, the `if not constraint_check(...)` branch was appending the pile and breaking. A failing pile should be **skipped** (`continue`). A pile is appended only after it passes every check. The fallback for "no pile allowed" belongs outside the function, when the returned list is empty.
+- **"The weights are in the same order as the sources in `allowed_pile`. But how does `random.choices(allowed_pile, weights=weights)` link each weight to its source?" (asked 2026-12-04)**
+  - Only by **position**. Item 0 of the weights belongs to item 0 of the options, item 1 to item 1, and so on. `random.choices` never sees the names and weights joined together; it trusts that the two lists are lined up. Two lists used like this are called **parallel lists**.
+  - The user's `pile_weighting_algorithm` keeps them lined up, because it builds the weights by looping over `allowed_pile` itself, in order. Example: `allowed_pile = ["youtube", "rss"]` gives `pile_weights = [30, 57]`, so youtube has 30 tickets and rss has 57.
+  - What would break it: building the weights in a different order, e.g. by looping over `pile_size` instead, which also includes piles that weren't allowed. The lists would then be out of line or of different lengths, and `random.choices` raises `ValueError` if the lengths differ, but says nothing if only the order is wrong.
+  - A dict `{source: size}` would keep each pair together explicitly. `random.choices` still needs two lists, so you'd pass `list(d.keys())` and `list(d.values())`, which Python keeps in the same order.
+- **Starting values for `last_pile` and `run_count`, and other issues in the first `generate_valid_reshuffle` draft (2026-12-04)**
+  - `last_pile`: `None` is the convention for "nothing yet". `""` also works, because no source is called `""`, but `None` says it more clearly.
+    - Because it can be `None`, the annotation became `last_pile: str | None`, which means "a string or None". With plain `str`, VS Code flagged the call as an error ("None is not assignable to str"). The script would still have run, because Python ignores annotations; only VS Code checks them.
+  - `run_count`: start at `0`, because no posts have been placed. The update rule after each pick: same pile as last time → add 1; different pile → reset to 1.
+  - **Outcome (2026-12-04):** the user wrote Version B in `reshuffle.py` mostly from memory, checking `ai_gen_greedy_reshuffle_algo.py` for some details, then asked Claude to finish it. That makes Version B the chosen one. Already right: `count_pile_size`, `copy_piles`, `constraint_check`, checks 1 and 2, the copy-and-subtract-1 test, the weights, `random.choices`, and the run-count update. Claude fixed the following: the inverted check-3 branch, the `while` condition, the stale `pile_size`, appending the pile's name instead of `piles[chosen].pop()`, the missing fallback, the missing `return`, the starting values, and the missing call. Claude also added a print of the order as letters. Offline test: 44,610 runs on fake 2- and 3-pile data, 0 failures.
+  - **"How close was I, as a percentage?"** About 70%. Four of the six functions were fully right (`count_pile_size`, `copy_piles`, `constraint_check`, `pile_weighting_algorithm`), and `generate_allowed_piles` was right apart from the check-3 branch. The gaps were in the main loop, which is where the pieces get wired together.
+  - **The user's misunderstanding about the fallback, and what corrected it.** The user had thought: "if any one pile fails the check, the order can't be finished, so give up and list the piles one after the other." But a failing check means only "taking from **this** pile **right now** would lead to a dead end". It says nothing about the other piles, and it's normal and common.
+    - Example: 6 R and 1 Y. Taking Y now leaves 6 R and 0 Y, and 6 > 4 × 1, so Y fails. But R passes, so the right move is to take R. Giving up here would have ruined a perfectly solvable feed.
+    - You're only truly stuck when **every** pile fails, which means the allowed list is empty. That's why the fallback goes in the main loop, which can see the whole list, and not inside the per-pile loop, which only sees one pile at a time. And it can only happen when the upfront stage 3 check already warned.
+    - General rule: one candidate failing a check means "skip that candidate", not "the whole problem has failed".
+- **"Testing was tedious: a function would cover some edge cases but not others, and I'd only find out when later code depended on it. Is there a more efficient way?" (asked 2026-12-04)**
+  - This is the normal experience of building something with many moving parts. The fix is to find each function's problems **straight after writing it**, before anything depends on it.
+  - **1. Before writing a function, write down what goes in and what comes out.** For example: "`constraint_check` takes a dict of sizes and returns True or False." Several of the draft's bugs were this kind of mismatch: the missing `return`, and appending a name where the caller needed an id.
+  - **2. Straight after writing it, test it alone with tiny hand-made inputs, and write the expected answer down *before* running it.** If you work out the answer by hand first, a wrong result is obvious. Python's `assert` does this in one line: it does nothing if the condition is true, and crashes with `AssertionError` if it's false.
+  - **3. Pick edge cases from a fixed checklist, rather than whatever comes to mind.** Example for `constraint_check`:
+    - Normal: `{"rss": 6, "youtube": 1}` → True, because 6 ≤ 8.
+    - Exactly on the limit: `{"rss": 4, "youtube": 0}` → True, because 4 ≤ 4.
+    - One over: `{"rss": 5, "youtube": 0}` → False.
+    - Empty: `{"rss": 0, "youtube": 0}` → True.
+    - A tie: `{"rss": 3, "youtube": 3}` → True.
+    - Three piles: `{"rss": 9, "youtube": 1, "x": 1}` → True, because 9 ≤ 12.
+    - The checklist: normal, zero/empty, exactly on a limit, one past a limit, a tie, one item, an impossible case, more than two of something.
+  - **4. Sketch the caller first, with the helpers left as stubs.** A **stub** is a function that exists but does nothing yet, e.g. its body is just `pass`. Writing the main loop first shows what each helper must take and return, before you write them. That prevents the "new function revealed what the old one needed" problem.
+  - **5. For the whole algorithm, test properties rather than exact answers.** The output is random, so you can't predict it exactly. But you can check that it always holds, over many runs: every post is placed exactly once, and there's never a run of 5. That's how Claude's offline tests worked, and it's stage 5 of the plan.
+  - **Follow-up, "how complex is this algorithm, from 1 to 10?" (asked 2026-12-04):** about 4. The code alone is about 3: loops, dicts and lists, with no advanced data structures. The reasoning is about 5: the pigeonhole formula, and the idea of only making picks that keep the problem finishable. Comparable interview problems are LeetCode 767 "Reorganize String" (no two equal letters side by side) and 1405 "Longest Happy String" (at most 2 in a row), both rated Medium. Hard problems usually need dynamic programming, graphs, or a proof of the best possible answer, not just any valid one.
+  - **Course link:** this is what a **unit test** is (one function tested alone). Later, `pytest` runs a whole folder of these automatically, and ML pipelines are tested the same way: check the shapes and value ranges of the data at each step. Plain `assert`s in a test file are enough for now. Adding `pytest` is a cheap switch to make later.
+  - Bugs in the draft: the `while` condition called `sum()` on the allowed list, which holds strings, so it raises `TypeError`, and the loop condition should be "posts are left" anyway (see the `while` question above). `weights=weights` named a variable that doesn't exist (it's `pile_weights`), so it raises `NameError`. And `pile_size` was counted once before the loop, so it went stale as posts were popped. It needs recounting every round.
 - **Suggested structure:** one `with connect` block to read, then the piles and the algorithm as plain Python outside any database block, then a second `with connect` block to write. The connection is only open while it's needed, and the algorithm can be tested without the database.
 
 ## 7. Project history
@@ -907,6 +995,7 @@ These were explored out of interest. None are part of the first version.
 [↑ Back to contents](#contents)
 
 - **API:** a defined way for one program to ask another for data, instead of reading its web pages.
+- **`assert`:** a Python statement that checks a condition. It does nothing if the condition is true, and crashes with `AssertionError` if it's false. Example: `assert constraint_check({"rss": 5, "youtube": 0}) == False`.
 - **Attribute vs method:** a method does something and is called with brackets (`cur.execute(...)`). An attribute is a stored value read without brackets (`cur.rowcount`).
 - **App Review (Meta/TikTok):** a manual approval process required before an app can use a platform's API beyond the developer's own test account. It often takes 2–4 weeks or more.
 - **Backtracking:** an algorithm that tries a choice, and if it later leads to a dead end, undoes it and tries another. It's the opposite of greedy, which never goes back. It's slower and harder to write; the reshuffle avoids needing it by checking each pick is still finishable.
@@ -915,11 +1004,14 @@ These were explored out of interest. None are part of the first version.
 - **CHECK constraint:** a rule every row must pass, such as `CHECK (type IN ('text','video','image'))`. An insert that breaks it fails with an error. It's written on one column if it involves only that column, or at the bottom of the table if it involves several. "If A then B" is written as `NOT A OR B`.
 - **Commit / rollback:** a commit makes a transaction's pending changes permanent. A rollback throws them away. Closing a psycopg connection without committing throws every insert away, with no error. A `with` block commits automatically when it ends normally.
 - **Connection pooler:** a middleman server that shares a few real database connections between many programs. Supabase's Session pooler also works on networks without IPv6.
+- **Constant (Python):** a variable meant never to change, written in ALL CAPS by convention, e.g. `MAX_RUN = 4`. Python doesn't enforce it. Using one avoids a **magic number**: an unexplained number repeated in the code.
 - **Cron job:** a task a server runs automatically at set times, such as every few hours.
 - **Cursor pagination:** loading pages by asking for "the 20 items after this one" instead of "skip the first N." It scales better than `OFFSET`.
 - **DataError vs IntegrityError (psycopg):** two families of database error. An **IntegrityError** means the value is fine but a table rule rejects it, for example a CHECK, NOT NULL, UNIQUE or foreign key failure. A **DataError** means the value itself is broken, for example a date Postgres can't read or a number too large for its column.
 - **DB-API (PEP 249):** the standard every Python database library follows, including psycopg and `sqlite3`. It's why they all have `connect`, `cursor`, `execute`, `fetchone` and `rowcount`.
+- **Deep vs shallow copy:** a shallow copy (`d.copy()`) makes a new outer dict or list, but shares the objects inside it with the original, so changing an inner list changes both. A deep copy (`copy.deepcopy(d)`) copies everything inside too, so the two are fully separate.
 - **Dynamic programming:** a technique for finding the best answer (or counting all answers) by solving smaller versions of a problem first and storing their results so they're never recomputed. Overkill for the reshuffle, which only needs any valid order.
+- **Edge case:** an input at the extremes, where code most often breaks: empty, zero, exactly on a limit, one past it, a tie, or a single item.
 - **Embedding:** a list of numbers that represents the meaning of a piece of text, so texts with similar meanings have similar numbers.
 - **Encoding:** the rule for turning characters into bytes in a file. UTF-8 handles every character; Windows' older default, cp1252, doesn't.
 - **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
@@ -943,19 +1035,24 @@ These were explored out of interest. None are part of the first version.
 - **NULL:** SQL's marker for "no value." It's not the same as `""` or `0`. NULL is never equal to anything, even another NULL, which is why `UNIQUE` allows many NULLs. Test for it with `IS NULL`, not `= NULL`. psycopg turns Python's `None` into NULL.
 - **Normalization (data):** converting data from many differently formatted sources into one consistent shape. Not the same as database normalization in CSC343.
 - **ORM:** Object-Relational Mapper, such as SQLAlchemy. Python classes stand in for tables, and the library writes the SQL.
+- **Parallel lists:** two lists where items at the same position belong together, e.g. `["youtube", "rss"]` and `[30, 57]`. Nothing links them except their order, so they must be built in the same order. `random.choices(options, weights=...)` takes its options and weights this way.
 - **Pigeonhole principle:** if more items go into holes than the holes can hold, some hole must overflow. Example: 57 articles can't fit into 31 gaps of 4 if 57 > 124. It's the basis of the reshuffle's feasibility formula.
 - **Primary key:** the column chosen as each row's official identifier. It must be unique, never empty, and should never change.
 - **Race condition:** a bug where the result depends on the timing of two overlapping operations, such as two runs both checking "does this url exist?" before either inserts.
 - **Redirect:** a website's response saying "this has moved, go here instead."
 - **RSS:** a format websites use to publish a list of their latest articles for programs to read.
+- **Scope (local variable):** where a variable exists. A variable or parameter made inside a function is **local**: it exists only while that function runs, and is separate from any variable with the same name elsewhere. Two functions can both have a `pile_size` without affecting each other.
 - **Satire vs disinformation:** satire is fake content meant to be funny, which everyone is meant to recognise as fake. Disinformation is fake content presented as real in order to deceive.
 - **Savepoint:** a marker inside a transaction that lets you undo back to that point without undoing the whole transaction. In psycopg 3 you create one by nesting `with conn.transaction():` inside another. In plain SQL it's `SAVEPOINT name` / `ROLLBACK TO SAVEPOINT name` / `RELEASE SAVEPOINT name`.
 - **SQLSTATE:** the 5-character code Postgres attaches to every error. The first two characters give the family: `23` is integrity constraint violations, `22` is data exceptions. psycopg turns each family into a Python error class.
 - **Schema:** the definition of a database's tables, columns, types and rules.
 - **SQL injection:** an attack where data (such as an article title) is pasted into SQL text and gets run as SQL. Prevented by passing values separately with `%s` placeholders.
+- **Stub:** a function that exists but does nothing yet (e.g. its body is `pass`). It lets you write the code that calls it first, to discover what it must take and return.
 - **Surrogate key:** a made-up identifier with no other meaning, such as `id BIGSERIAL`. Compare natural key.
 - **Transaction:** a group of database changes that are saved together or not at all. After an error inside one, Postgres refuses further statements until it's undone (rolled back). In psycopg 3, `with conn.transaction():` starts one explicitly. `with psycopg.connect(...)` also creates one, hidden.
 - **`rowcount`:** an attribute on a cursor that holds the number of rows the last `execute()` affected. For an INSERT with `ON CONFLICT DO NOTHING`, it's 1 if the row went in and 0 if it was skipped. It's `-1` when nothing applies.
+- **Unit test:** a small check that one function, on its own, gives the expected answer for a hand-picked input. `pytest` is the standard Python tool for running many of them at once.
 - **User-Agent:** a header naming the program making a web request.
 - **UUID:** a long random identifier (such as `a3f1c9e2-7b4d-...`) that separate computers can generate without coordinating. Useful for systems with many writers; not needed here.
+- **Type annotation:** a note in a `def` line saying what types go in and come out, e.g. `def f(x: dict) -> int:`. Python doesn't check or enforce them; they help readers and let VS Code catch mistakes.
 - **Virtual environment (venv):** a project's own private copy of Python and its packages, so different projects don't interfere. It's tied to the folder it was created in.

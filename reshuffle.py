@@ -43,199 +43,161 @@ for source_type in source_id_map:
 # Stage 3: the upfront check.
 # max_pile = the size of the biggest pile. rest_of_piles = all the other posts combined.
 # rest_of_piles other posts make rest_of_piles + 1 gaps, and each gap holds at most 4 posts from the big pile.
-pile_sizes = []
+source_size = []
 for source_type in source_id_map:
-    pile_sizes.append(len(source_id_map[source_type]))
+    source_size.append(len(source_id_map[source_type]))
 
-max_pile = max(pile_sizes)
-rest_of_piles = sum(pile_sizes) - max_pile
+max_pile = max(source_size)
+rest_of_piles = sum(source_size) - max_pile
 print("max_pile =", max_pile, "rest_of_piles =", rest_of_piles, "limit =", 4 * (rest_of_piles + 1), "so", max_pile, "fits")
 
 if max_pile > 4 * (rest_of_piles + 1):
     print("WARNING: no valid order exists. The biggest pile has", max_pile,
           "posts but only", 4 * (rest_of_piles + 1), "fit. Fetch more posts from the other sources.")
 
-# Stage 4: Greedy Algorithm
-# Two versions of the same job: turn the piles into one feed order with no more than 4 in a row.
-#   Version A (chunks): place 1-4 posts from one pile at a time. The randomness is in HOW MANY.
-#   Version B (one at a time): place 1 post at a time. The randomness is in WHICH PILE.
-# Both use the same formula to refuse any choice that would lead to a dead end.
+# Stage 4: Greedy Algorithm - following Claude's algorithm
 
-# === ALGORITHMS START === (the offline test copies everything between these two markers)
+MAX_RUN_COUNT = 4 # YES, this is a constant
 
-MAX_RUN = 4  # no more than 4 posts in a row from the same source_type
+# checks: run a tracker: never more than 4 posts
+# checks: items we want to remove still leave piles large enough for constraint to hold - run the check constraint formula
+# checks: give each pile a weighting - higher the pile, higher chances of being selected
+# check: run a tally, make sure no more than 4 posts per pile.
+# check: run a tracker - cannot repeat previous pile
 
+# Reference
+# 1. source_id_map [keys: source_type, values: post_ids]
 
-def get_sizes(piles):
-    # Turns {"rss": [ids...], "youtube": [ids...]} into {"rss": 57, "youtube": 30}.
-    sizes = {}
-    for source_type in piles:
-        sizes[source_type] = len(piles[source_type])
-    return sizes
+# Questions
+# ? 1. DONE: how do i record the size of each pile? -> How do i apply the weighting?
+# ? 2. DONE: how do i separate each pile?
+# ? 3. DONE: What makes a pile allowed? its not empty, it hasn't been used before, it hasn't been used more than 4 times, if removing one item from it doesn't lead to a the constraint being violated.
+# ? 4. DONE. How do i build the constraint check algorithm. find the max pile size, store it. no need to store max pile source.
+# ? 5. where are we storing the allowed pile? 
+# ? 6. How are we assigingin weights to values in the allowed pile? allowed pile doesn't have sizes.
+# ? 7. How are we updating parameters to pass to the generate_allowed_piles algorithm? 
+# ? 8. are we appending each post to a list?
 
-
-def is_finishable(sizes, blocked_pile=None):
-    # The stage 3 formula as a reusable function: can the posts left still be ordered?
-    # sizes is a dict of pile sizes, e.g. {"rss": 57, "youtube": 30}.
-    # blocked_pile is a pile that is NOT allowed to go next (only Version A uses it).
-
-    # Find the biggest pile, and how many posts the other piles have between them.
-    biggest_pile = None
-    for source_type in sizes:
-        if biggest_pile is None or sizes[source_type] > sizes[biggest_pile]:
-            biggest_pile = source_type
-    max_pile = sizes[biggest_pile]
-    rest_of_piles = sum(sizes.values()) - max_pile
-
-    if biggest_pile == blocked_pile:
-        # The biggest pile can't go next, so the gap in front of the first wall is closed.
-        # Only the gaps AFTER each wall are left: rest_of_piles gaps, not rest_of_piles + 1.
-        return max_pile <= MAX_RUN * rest_of_piles
-
-    # Normal case: rest_of_piles walls make rest_of_piles + 1 gaps of up to 4 each.
-    return max_pile <= MAX_RUN * (rest_of_piles + 1)
+# TO DO
+# TODO: create constraint check - 
+# TODO: create fallback logic i.e. once constraint fails.
+# TODO: create weighting algorithm
+# TODO: generate valid reshuffle - 
+def count_pile_size(piles: dict) -> dict:
+    pile_size = {}
+    for source_type, posts in piles.items():
+        pile_size[source_type] = len(posts)
+    return pile_size
 
 
-def copy_piles(source_id_map):
-    # Each version pops ids out of the piles as it goes, which empties them.
-    # Working on a copy keeps source_id_map untouched, so both versions can run on the same data.
+def copy_piles(source_id_map: dict) -> dict:
+    """
+    So that the original source_id_map is left untouched
+    """
     piles = {}
-    for source_type in source_id_map:
-        piles[source_type] = list(source_id_map[source_type])
+    for sources in source_id_map:
+        piles[sources] = list(source_id_map[sources])
+
     return piles
 
+def constraint_check(pile_size: dict):
+    # the pile on the LHS of the equation & RHS of the equation is always changing.
+    # the formula only needs the number, so we extract sizes
+    extract_size = []
+    for source in pile_size:
+        extract_size.append(pile_size[source])
 
-def add_leftovers(piles, order):
-    # Fallback for when no valid choice exists (only possible if the stage 3 warning fired).
-    # Every post still needs a feed_position, so the rest go on the end in one line.
-    print("WARNING: stuck, so the remaining posts go on the end in one line.")
-    for source_type in piles:
-        while len(piles[source_type]) > 0:
-            order.append(piles[source_type].pop())
+    max_pile = max(extract_size)
+    rest_of_piles = sum(extract_size) - max_pile
 
+    return max_pile <= 4 * (rest_of_piles + 1)
+    
 
-# ---------- Version A: chunks (your version) ----------
-def build_order_chunks(source_id_map):
+def generate_allowed_piles(piles : dict , last_pile : str | None, pile_size: dict, run_count: int ):
+    '''
+    Allowed piles have to contain > 0 items, cannot be used more than 4 times, must pass the constraint check
+    '''
+
+    allowed_piles = []
+    for source in piles:
+        if pile_size[source] == 0:
+            continue
+        if last_pile == source and run_count == MAX_RUN_COUNT:
+            # didnt undertand this at first, but i get it now. each run, we are deciding what pile content gets displayed.
+            # if we hit 4, then we can't use that pile anymore. but to know we have used that pile previously, we have to check. 
+            continue
+        
+        # add removing 1 item from pile constraint check
+        pile_size_copy = dict(pile_size) 
+        pile_size_copy[source] = pile_size_copy[source] - 1 # remember that pile_size_copy[source] evaluates to a number
+
+        if not constraint_check(pile_size_copy):
+            continue  # picking this pile would lead to a dead end, so skip it
+        # a pile failing the constraint check doesn't mean the feed can't be finished. It means only this: "taking a post from this pile, right now, would lead to a dead end
+
+        # FIX: a pile is only added once it has passed all three checks.
+        # (Before, a FAILING pile was added and the loop stopped. The "nothing allowed" fallback lives in generate_valid_reshuffle.)
+        allowed_piles.append(source)
+
+    return allowed_piles
+    
+def pile_weighting_algorithm(allowed_pile : list , pile_size : dict):
+    pile_weights = []
+    for source in allowed_pile:
+        pile_weights.append(pile_size[source])
+
+    return pile_weights
+
+def generate_valid_reshuffle():
+    # piles, last_pile, pile_size, run_count
     piles = copy_piles(source_id_map)
-    order = []         # the feed, as a list of post ids, built up from left to right
-    last_pile = None   # which pile the previous chunk came from
+    last_pile = None   # FIX: None means "no pile used yet"
+    run_count = 0      # FIX: 0, because no posts have been placed yet
+    reshuffled_list = []
 
-    while sum(get_sizes(piles).values()) > 0:   # keep going while any pile has posts
-        sizes = get_sizes(piles)
+    # FIX: the loop runs while any pile still has posts ("is there work left?").
+    # The safety rules belong inside the loop, in generate_allowed_piles.
+    while sum(count_pile_size(piles).values()) > 0:
+        # FIX: recount every round, because posts are popped out of the piles as we go.
+        pile_size = count_pile_size(piles)
+        allowed_pile = generate_allowed_piles(piles, last_pile, pile_size, run_count)
 
-        # Step 1: choose the pile. The biggest non-empty pile that isn't the last one used.
-        # Never repeating the last pile is what stops two chunks joining into a run of 5+.
-        chosen = None
-        for source_type in piles:
-            if source_type == last_pile or sizes[source_type] == 0:
-                continue
-            if chosen is None or sizes[source_type] > sizes[chosen]:
-                chosen = source_type
-
-        if chosen is None:   # only the last pile has posts left, and it can't go again
-            add_leftovers(piles, order)
+        # FIX: the fallback. No pile is allowed, which can only happen if the stage 3 warning fired.
+        # Every post still needs a feed_position, so the rest go on the end in one line.
+        if len(allowed_pile) == 0:
+            print("WARNING: stuck, so the remaining posts go on the end in one line.")
+            for source in piles:
+                while len(piles[source]) > 0:
+                    reshuffled_list.append(piles[source].pop())
             break
 
-        # Step 2: list the chunk sizes that are safe.
-        # A size is safe if the pile has that many posts AND the posts left after it can still be finished.
-        # chosen is blocked in the check, because the next chunk must come from a different pile.
-        allowed_sizes = []
-        biggest_possible = min(MAX_RUN, sizes[chosen])   # can't take more than 4, or more than the pile has
-        for chunk_size in range(1, biggest_possible + 1):
-            sizes_after = dict(sizes)                     # a copy, so the real sizes aren't changed
-            sizes_after[chosen] = sizes_after[chosen] - chunk_size
-            if is_finishable(sizes_after, blocked_pile=chosen):
-                allowed_sizes.append(chunk_size)
+        pile_weights = pile_weighting_algorithm(allowed_pile, pile_size)
 
-        if len(allowed_sizes) == 0:
-            add_leftovers(piles, order)
-            break
+        chosen = random.choices(allowed_pile, weights=pile_weights)[0]   # choices returns a list, so take item [0]
 
-        # Step 3: pick one of the safe sizes at random, then move that many ids into the feed.
-        chunk_size = random.choice(allowed_sizes)
-        for i in range(chunk_size):
-            order.append(piles[chosen].pop())
+        # FIX: append a post ID, not the pile's name. .pop() removes one id from the chosen pile and returns it,
+        # so this line both places the post in the feed and shrinks the pile.
+        reshuffled_list.append(piles[chosen].pop())
 
-        last_pile = chosen
-
-    return order
-
-
-# ---------- Version B: one post at a time (Claude's version) ----------
-def build_order_one_at_a_time(source_id_map):
-    piles = copy_piles(source_id_map)
-    order = []         # the feed, as a list of post ids
-    last_pile = None   # which pile the previous post came from
-    run = 0            # how many posts in a row have come from last_pile
-
-    while sum(get_sizes(piles).values()) > 0:   # keep going while any pile has posts
-        sizes = get_sizes(piles)
-
-        # Step 1: list the piles that are allowed for this one pick.
-        allowed = []
-        for source_type in piles:
-            if sizes[source_type] == 0:
-                continue                      # check 1: can't take from an empty pile
-            if source_type == last_pile and run == MAX_RUN:
-                continue                      # check 2: this would be the 5th in a row
-            sizes_after = dict(sizes)         # a copy, so the real sizes aren't changed
-            sizes_after[source_type] = sizes_after[source_type] - 1
-            if not is_finishable(sizes_after):
-                continue                      # check 3: picking it would lead to a dead end
-            allowed.append(source_type)
-
-        if len(allowed) == 0:
-            add_leftovers(piles, order)
-            break
-
-        # Step 2: pick one allowed pile at random, weighted by size (a raffle: one ticket per post left).
-        weights = []
-        for source_type in allowed:
-            weights.append(sizes[source_type])
-        chosen = random.choices(allowed, weights=weights)[0]   # choices returns a list, so take item [0]
-
-        # Step 3: move one id into the feed, then update the run.
-        order.append(piles[chosen].pop())
-        if chosen == last_pile:
-            run = run + 1    # same pile again: the run gets longer
+        if last_pile == chosen:
+            run_count += 1
         else:
-            run = 1          # different pile: a new run starts
+            run_count = 1
+
         last_pile = chosen
 
-    return order
-
-# === ALGORITHMS END ===
+    return reshuffled_list  # FIX: without a return, the function gives back None
 
 
-# ---------- Run both versions and check the results ----------
-# source_of maps each id back to its source_type, so the order can be printed as source types.
+reshuffled_list = generate_valid_reshuffle()
+
+# Quick look at the result: one letter per post, e.g. "RRYRRRY...". (The real stage 5 test is still to write.)
 source_of = {}
 for post_id, source_type in rows:
     source_of[post_id] = source_type
 
-
-def longest_run(order):
-    # The longest number of posts in a row from the same source_type.
-    longest = 0
-    current = 0
-    previous = None
-    for post_id in order:
-        if source_of[post_id] == previous:
-            current = current + 1
-        else:
-            current = 1
-        previous = source_of[post_id]
-        longest = max(longest, current)
-    return longest
-
-
-for name, build_order in [("A: chunks", build_order_chunks), ("B: one at a time", build_order_one_at_a_time)]:
-    order = build_order(source_id_map)
-    letters = ""
-    for post_id in order:
-        letters = letters + source_of[post_id][0].upper()   # "rss" -> "R", "youtube" -> "Y"
-    print()
-    print(name)
-    print(letters)
-    print("posts placed:", len(order), "| longest run:", longest_run(order))
-
+letters = ""
+for post_id in reshuffled_list:
+    letters = letters + source_of[post_id][0].upper()
+print(letters)
+print("posts placed:", len(reshuffled_list), "of", len(rows))
