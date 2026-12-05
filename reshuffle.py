@@ -7,7 +7,7 @@ import random
 load_dotenv()
 DATABASE_URL = os.getenv("DATABASE_URL")
 
-# Stage 1: Get info from DB
+##################### STAGE 1: Get info from DB
 with psycopg.connect(DATABASE_URL) as conn:
     with conn.cursor() as cur:
         cur.execute("""
@@ -22,8 +22,7 @@ with psycopg.connect(DATABASE_URL) as conn:
 # such as [(1, 'youtube'), (2, 'rss')]. Assign it to a variable, straight after the execute, inside the cursor block, 
 # because the cursor closes when that block ends.
 
-# Stage 2: Store info in a Dictionary, keys: Source_type, Value: Post_ids
-
+##################### STAGE 2: Store info in a Dictionary, keys: Source_type, Value: Post_ids
 source_id_map = {}
 
 for post_id, source_type in rows:
@@ -40,7 +39,7 @@ for source_type in source_id_map:
 for source_type in source_id_map:
     print(source_type, len(source_id_map[source_type]))
 
-# Stage 3: the upfront check.
+##################### STAGE 3: the upfront check.
 # max_pile = the size of the biggest pile. rest_of_piles = all the other posts combined.
 # rest_of_piles other posts make rest_of_piles + 1 gaps, and each gap holds at most 4 posts from the big pile.
 source_size = []
@@ -55,8 +54,7 @@ if max_pile > 4 * (rest_of_piles + 1):
     print("WARNING: no valid order exists. The biggest pile has", max_pile,
           "posts but only", 4 * (rest_of_piles + 1), "fit. Fetch more posts from the other sources.")
 
-# Stage 4: Greedy Algorithm - following Claude's algorithm
-
+##################### STAGE 4: Greedy Algorithm - following Claude's algorithm #####################
 MAX_RUN_COUNT = 4 # YES, this is a constant
 
 # checks: run a tracker: never more than 4 posts
@@ -192,12 +190,26 @@ def generate_valid_reshuffle():
 reshuffled_list = generate_valid_reshuffle()
 
 # Quick look at the result: one letter per post, e.g. "RRYRRRY...". (The real stage 5 test is still to write.)
-source_of = {}
+source_lookup_reference_dict = {}
 for post_id, source_type in rows:
-    source_of[post_id] = source_type
+    source_lookup_reference_dict[post_id] = source_type
 
 letters = ""
 for post_id in reshuffled_list:
-    letters = letters + source_of[post_id][0].upper()
+    letters = letters + source_lookup_reference_dict[post_id][0].upper()
 print(letters)
 print("posts placed:", len(reshuffled_list), "of", len(rows))
+
+##################### STAGE 6: Write each post's place in the reshuffled list into its feed_position column
+
+sql = """
+    UPDATE posts SET feed_position = %s WHERE id = %s
+
+"""
+
+
+with psycopg.connect(DATABASE_URL) as conn:
+    with conn.cursor() as cur:
+        with conn.transaction():
+            for position, post_id in enumerate(reshuffled_list, start=1):
+                cur.execute(sql, (position, post_id))

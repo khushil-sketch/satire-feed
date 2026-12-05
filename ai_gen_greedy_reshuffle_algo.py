@@ -3,6 +3,8 @@
 #   Version B (one at a time): place 1 post at a time. The randomness is in WHICH PILE.
 # Both use the same formula to refuse any choice that would lead to a dead end.
 
+import random
+
 # === ALGORITHMS START === (the offline test copies everything between these two markers)
 
 MAX_RUN = 4  # no more than 4 posts in a row from the same source_type
@@ -149,34 +151,21 @@ def build_order_one_at_a_time(source_id_map):
 # === ALGORITHMS END ===
 
 
-# ---------- Run both versions and check the results ----------
-# source_of maps each id back to its source_type, so the order can be printed as source types.
-source_of = {}
-for post_id, source_type in rows:
-    source_of[post_id] = source_type
+# ---------- Quick demo on fake data ----------
+# This block only runs when the file is run directly (python ai_gen_greedy_reshuffle_algo.py).
+# It does NOT run when another file imports it, such as the pytest tests.
+if __name__ == "__main__":
+    fake_piles = {"rss": list(range(0, 57)), "youtube": list(range(57, 87))}
 
-
-def longest_run(order):
-    # The longest number of posts in a row from the same source_type.
-    longest = 0
-    current = 0
-    previous = None
-    for post_id in order:
-        if source_of[post_id] == previous:
-            current = current + 1
-        else:
-            current = 1
-        previous = source_of[post_id]
-        longest = max(longest, current)
-    return longest
-
-
-for name, build_order in [("A: chunks", build_order_chunks), ("B: one at a time", build_order_one_at_a_time)]:
-    order = build_order(source_id_map)
-    letters = ""
-    for post_id in order:
-        letters = letters + source_of[post_id][0].upper()   # "rss" -> "R", "youtube" -> "Y"
-    print()
-    print(name)
-    print(letters)
-    print("posts placed:", len(order), "| longest run:", longest_run(order))
+    for name, build_order in [("A: chunks", build_order_chunks), ("B: one at a time", build_order_one_at_a_time)]:
+        order = build_order(fake_piles)
+        letters = ""
+        for post_id in order:
+            if post_id < 57:
+                letters = letters + "R"
+            else:
+                letters = letters + "Y"
+        print()
+        print(name)
+        print(letters)
+        print("posts placed:", len(order))

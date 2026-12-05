@@ -20,7 +20,9 @@
 - 📊 Overall, the first version is about **30% done** (estimated 2026-11-27). The next milestone is a working feed on your own computer, at about 55–60% (see NOTES §9).
 - ✅ Phase D: `insert_posts.py` inserted all 87 posts (57 RSS and 30 YouTube) with none rejected. A second run inserted 0, which confirms the script is safe to rerun (2026-11-27).
 - ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
-- ➡️ **Now: the reshuffle script. Stages 1–4 are written; run it on the real data, then stage 5 (testing) and stage 6 (writing `feed_position`).** It's the script that fills in `feed_position`. See "Reshuffle script" in §6. Commit the Phase D/E work too.
+- ✅ Reshuffle: `reshuffle.py` reads the posts, builds a valid order and writes every post's `feed_position` in one transaction (2026-12-05). Unit-testing the user's own version is deferred.
+- 📊 With the reshuffle done, the first version is about **34% done** (2026-12-05).
+- ➡️ **Now: the backend, FastAPI `GET /posts?page=N`.** It's the next step toward the first milestone, a working feed on your own computer.
 
 ## Contents
 - [How to use this file](#how-to-use-this-file)
@@ -288,6 +290,16 @@
 - Reading needs no explicit transaction, because a `SELECT` changes nothing.
 - **Piles:** loop over the rows. If a `source_type` isn't a key yet, set it to an empty list. Then, for every row, append the `id` to that key's list.
 - **Offline test:** the algorithm is tested on fake piles 1,000 times before it touches the database.
+- The tests are **pytest unit tests** in `reshuffle_algorithm_tests.py` (decided 2026-12-05, replacing a first, more complex test script).
+- There are 18 tests: 9 normal inputs and 9 edge-case inputs, one of each for 2 to 10 piles.
+- Every test checks three things: every post is placed exactly once, no more than 4 in a row, and no "stuck" warning.
+- Normal inputs are realistic sizes, like 57 rss and 30 youtube. Edge inputs are only just possible: every other pile has 1 post and the biggest is exactly at the limit, e.g. 8 and 1.
+- Run all tests with `python -m pytest reshuffle_algorithm_tests.py -v`, and one with `...::test_edge[3_piles]`.
+- Run all tests N times with `--count=N`, from the `pytest-repeat` plugin. Repeats matter because the algorithm is random.
+- The tests currently import `build_order_one_at_a_time` from `ai_gen_greedy_reshuffle_algo.py`. To test your own version, change that one import line.
+- A file can only be imported for testing if its database code sits under `if __name__ == "__main__":`. Otherwise importing it would connect to Supabase.
+- `pytest` and `pytest-repeat` are installed in the venv and listed in `requirements.txt`.
+- **Deferred (2026-12-05):** the user tested their own `reshuffle.py` on the real database piles and chose to move on. Pointing the unit tests at their own function is left for later; the test file has a note to self at the top.
 - **Write:** the new positions are written with `UPDATE` in one transaction, so the feed is never half old order and half new.
 - That transaction has no savepoints. If one update fails, all of them are undone, which is the opposite of the insert script.
 
@@ -297,24 +309,25 @@
 [↑ Back to contents](#contents)
 
 **Now**
-- [ ] Commit and push the Phase D/E work
+- [x] Commit the Phase D/E and reshuffle work (commits up to `32d2c22`)
 - [x] `reshuffle.py`, stages 1–3: read the posts, build and shuffle the piles, and the upfront check (2026-12-02)
 - [x] `reshuffle.py`, stage 4: both versions of the greedy loop written and tested offline (2026-12-02)
 - [x] Choose a version: B, one post at a time. The user wrote it in `reshuffle.py`, and Claude finished it (2026-12-04)
-- [ ] Run `reshuffle.py` on the real data and read the printed order ← you are here
-- [ ] `reshuffle.py`, stage 5: offline testing, including a 3-pile case
-- [ ] `reshuffle.py`, stage 6: write `feed_position` and check it in Supabase
+- [x] Ran `reshuffle.py` on the real data (2026-12-05)
+- [x] `reshuffle.py`, stage 6: `feed_position` written for every post (2026-12-05)
+- [ ] Commit the stage 6 work and the test file
+- [ ] The backend: FastAPI `GET /posts?page=N` ← you are here
+- [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer)
 
 **Next**
 - [ ] Choose an LLM service (needed for AI text and for the topic filter)
 - [ ] Choose an image-generation service
 - [ ] The topic filter
-- [ ] The content safety filter for YouTube and RSS
-- [ ] The backend: FastAPI `GET /posts?page=N`
-- [ ] The frontend: React infinite-scroll feed
+- [ ] The content safety filter for YouTube and RSS (needed before going public)
+- [ ] Later: point the unit tests (now `ai_gen_reshuffle_algorithm_tests.py`) at the user's own function (deferred 2026-12-05)
 
 **Housekeeping**
-- [ ] **Urgent, it blocks running scripts:** recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
+- [x] Fixed (checked 2026-12-05): the venv now runs on `C:\Users\khush\...\Python313` (3.13.17) and has psycopg 3.3.9. The original problem: recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
 
 **Done**
 - [x] `insert_posts.py` catches both `IntegrityError` and `DataError` (2026-11-27)

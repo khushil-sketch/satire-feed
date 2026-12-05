@@ -6,3 +6,4 @@ venv/
 video_statistics.json
 \[AI GEN\] fetch_rss.py
 \[AI GEN\] fetch_youtube.py
+ai_gen_greedy_reshuffle_algo.py

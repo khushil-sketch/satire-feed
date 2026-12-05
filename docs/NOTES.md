@@ -934,6 +934,43 @@ These are the points that took a chat explanation to make sense. They're written
   - **Follow-up, "how complex is this algorithm, from 1 to 10?" (asked 2026-12-04):** about 4. The code alone is about 3: loops, dicts and lists, with no advanced data structures. The reasoning is about 5: the pigeonhole formula, and the idea of only making picks that keep the problem finishable. Comparable interview problems are LeetCode 767 "Reorganize String" (no two equal letters side by side) and 1405 "Longest Happy String" (at most 2 in a row), both rated Medium. Hard problems usually need dynamic programming, graphs, or a proof of the best possible answer, not just any valid one.
   - **Course link:** this is what a **unit test** is (one function tested alone). Later, `pytest` runs a whole folder of these automatically, and ML pipelines are tested the same way: check the shapes and value ranges of the data at each step. Plain `assert`s in a test file are enough for now. Adding `pytest` is a cheap switch to make later.
   - Bugs in the draft: the `while` condition called `sum()` on the allowed list, which holds strings, so it raises `TypeError`, and the loop condition should be "posts are left" anyway (see the `while` question above). `weights=weights` named a variable that doesn't exist (it's `pile_weights`), so it raises `NameError`. And `pile_size` was counted once before the loop, so it went stale as posts were popped. It needs recounting every round.
+- **"How did you test the algorithm after writing it?" (asked 2026-12-05)**
+  - **No database.** The test script copied just the algorithm part of `reshuffle.py` (between the `ALGORITHMS START` and `END` markers) and fed it **fake piles** of made-up ids, such as `{"rss": [0..56], "youtube": [57..86]}`.
+  - **Many starting sizes.** Every combination of 2 piles of 0–24 posts and 3 piles of 0–9, plus the named cases 57/30, 57/12, 6/1 and 40/5/5. Starts the formula calls impossible were skipped here and tested separately.
+  - **Many runs each.** Each start was run 30 times per version, because the algorithm is random and one lucky run proves little. That's 89,100 runs in all.
+  - **Three checks on every result:** (1) every id appears exactly once, so nothing was lost or duplicated; (2) the longest run of one source type is at most 4; (3) the "stuck" warning never printed.
+  - **The impossible case on its own:** 100 R and 10 Y should print the warning and still place all 110 posts.
+  - **Testing the test:** the chunk version was rerun with its stricter check switched off, and the test caught 16,613 failures. That proves the test can actually detect a broken algorithm, rather than passing everything.
+  - This is the pattern for stage 5: fake data you control, many random runs, automatic checks rather than eyeballing, and one deliberately broken version to prove the checks work.
+- **Switched to pytest unit tests (decided 2026-12-05)**
+  - The user rejected the first test script as too complex. It copied code out of the algorithm file as text and ran it with `exec`, and it looped over thousands of generated inputs.
+  - The user's requirements: real unit tests; 2 to 10 piles, so 9 tests for each kind of input; normal and edge-case inputs; and the ability to run one test, all tests, or all tests N times.
+  - **How each requirement is met:**
+    - `@pytest.mark.parametrize` turns one test function into 9 tests, one per pile count. `test_normal` and `test_edge` give 18 tests in all, named like `test_edge[3_piles]`.
+    - One test: `python -m pytest "reshuffle_algorithm_tests.py::test_edge[3_piles]"`. A group: `-k edge`. All: no extra argument.
+    - N times: `--count=N`, from the `pytest-repeat` plugin. Plain pytest has no repeat option. Repeats matter because the algorithm is random, so one passing run could be luck. 200 repeats (3,600 test runs) took about 17 seconds.
+    - `assert condition, "message"` is the check: if the condition is false, pytest marks the test failed and shows the message.
+    - `capsys` is a pytest **fixture**: a ready-made helper pytest passes in when a test asks for it by name. It captures what the algorithm prints, so the test can check that "stuck" never appeared.
+  - **Choice of inputs:**
+    - Normal: realistic sizes with the first pile biggest, e.g. `[57, 30, 10]`.
+    - Edge: exactly at the limit, with no slack: every other pile has 1 post, and the biggest has `4 × (S + 1)`. For example, `[8, 1]` can only come out as `RRRR Y RRRR`. Any bad pick fails, so this is the hardest feasible input for each pile count.
+  - **Importing instead of `exec`:** the tests use `from ai_gen_greedy_reshuffle_algo import build_order_one_at_a_time as build_order`. This only works if importing the file doesn't run anything else. So the demo at the bottom of that file now sits under `if __name__ == "__main__":`, and `import random` was added at its top (the old `exec` approach had been supplying `random` and hiding that it was missing).
+  - For the user's own `reshuffle.py`: put the database read and write under `if __name__ == "__main__":` too, then change the import line in the test file. Otherwise importing it would connect to Supabase.
+- **"The reshuffled list is just post ids, with no sources. Isn't that stupid?" (asked 2026-12-05)**
+  - It's deliberate. The output's only job is stage 6: `UPDATE posts SET feed_position = %s WHERE id = %s`. That needs the id and its position in the list, nothing else.
+  - The algorithm itself never needs to look up an id's source. It always knows the source at the moment it pops, because it pops from a pile chosen by source type, and it remembers that in `last_pile`.
+  - Only **humans** (printing to eyeball it) and **tests** (counting runs) need id → source afterwards. For that, build a lookup dict once from the rows you already have, e.g. `source_of[post_id] = source_type`. That's what the test file's `longest_run` does.
+  - This is a database idea from CSC343: store the **key** (the id), and look up its attributes (the source) when needed, rather than copying them around. The source already lives in the `posts` table, so copying it into the order would be a second copy that could drift.
+  - The alternative, appending `(post_id, source_type)` tuples to the order, also works and is easier to print. But stage 6 and the tests would then have to unpack every tuple. Keeping plain ids is simpler.
+- **Stage 6 (write) — first draft review and questions (2026-12-05)**
+  - **"What does `enumerate` do?"** It hands out each item together with a counter: `enumerate(["a", "b"], start=1)` gives `(1, "a")`, then `(2, "b")`. Here that's `(feed_position, post_id)`. Without it you'd need your own counter variable, set before the loop and increased by 1 inside it. `start=1` makes the first post position 1 instead of 0.
+  - **"To make all the updates roll back together, do I need an `except` or a `rollback()`?"** Neither. `with conn.transaction():` already does it: if any error escapes the block, psycopg rolls back **everything** in it and the error then stops the script. No row keeps a new position.
+    - Adding `try/except` **inside** the loop would be wrong here. It would swallow the error, the block would end normally, and the other updates would commit: exactly the half-old, half-new feed we're avoiding. (`insert_posts.py` wanted partial success, so it caught errors per post; this script wants all or nothing.)
+    - `conn.rollback()` by hand is only needed without `with` blocks.
+  - **Bugs in the first draft:**
+    - `UPDATE ... VALUES (...)` mixes in INSERT syntax. UPDATE's shape is `UPDATE posts SET feed_position = %s WHERE id = %s`.
+    - ★ Without `WHERE id = ...`, an UPDATE changes **every row** in the table. Each loop would overwrite all 87 rows, and every post would end up with the last position.
+    - `cur.execute(sql, post_id)` passes a bare number. The second argument must be a tuple (or dict) of values, one per `%s`, in order: `(position, post_id)`. A one-value tuple needs a trailing comma: `(post_id,)`.
 - **Suggested structure:** one `with connect` block to read, then the piles and the algorithm as plain Python outside any database block, then a second `with connect` block to write. The connection is only open while it's needed, and the algorithm can be tested without the database.
 
 ## 7. Project history
@@ -1051,6 +1088,9 @@ These were explored out of interest. None are part of the first version.
 - **Surrogate key:** a made-up identifier with no other meaning, such as `id BIGSERIAL`. Compare natural key.
 - **Transaction:** a group of database changes that are saved together or not at all. After an error inside one, Postgres refuses further statements until it's undone (rolled back). In psycopg 3, `with conn.transaction():` starts one explicitly. `with psycopg.connect(...)` also creates one, hidden.
 - **`rowcount`:** an attribute on a cursor that holds the number of rows the last `execute()` affected. For an INSERT with `ON CONFLICT DO NOTHING`, it's 1 if the row went in and 0 if it was skipped. It's `-1` when nothing applies.
+- **`if __name__ == "__main__":`:** code under this line runs only when the file is run directly, not when another file imports it. It lets a file be both a runnable script and an importable module, e.g. for tests.
+- **Fixture (pytest):** a ready-made helper pytest passes into a test when the test lists its name as a parameter, e.g. `capsys`, which captures printed output.
+- **Parametrize (pytest):** `@pytest.mark.parametrize` runs one test function once per input in a list, as separate named tests.
 - **Unit test:** a small check that one function, on its own, gives the expected answer for a hand-picked input. `pytest` is the standard Python tool for running many of them at once.
 - **User-Agent:** a header naming the program making a web request.
 - **UUID:** a long random identifier (such as `a3f1c9e2-7b4d-...`) that separate computers can generate without coordinating. Useful for systems with many writers; not needed here.
