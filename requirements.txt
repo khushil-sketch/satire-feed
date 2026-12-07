@@ -4,3 +4,4 @@ feedparser==6.0.14
 psycopg[binary]==3.3.9
 pytest==9.2.0
 pytest-repeat==0.9.4
+fastapi[standard]==0.165.2

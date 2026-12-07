@@ -60,6 +60,7 @@
   - [Reshuffle — the algorithm (decided 2026-11-27 to 11-28)](#reshuffle--the-algorithm-decided-2026-11-27-to-11-28)
   - [Reshuffle — the script plan (`reshuffle.py`, planned 2026-11-28)](#reshuffle--the-script-plan-reshufflepy-planned-2026-11-28)
   - [Reshuffle — questions that came up while writing it (2026-11-28)](#reshuffle--questions-that-came-up-while-writing-it-2026-11-28)
+  - [Backend — what FastAPI is and the plan (2026-12-07)](#backend--what-fastapi-is-and-the-plan-2026-12-07)
 - [7. Project history](#7-project-history)
 - [8. Future ideas](#8-future-ideas)
 - [9. Timeline estimate](#9-timeline-estimate)
@@ -973,6 +974,135 @@ These are the points that took a chat explanation to make sense. They're written
     - `cur.execute(sql, post_id)` passes a bare number. The second argument must be a tuple (or dict) of values, one per `%s`, in order: `(position, post_id)`. A one-value tuple needs a trailing comma: `(post_id,)`.
 - **Suggested structure:** one `with connect` block to read, then the piles and the algorithm as plain Python outside any database block, then a second `with connect` block to write. The connection is only open while it's needed, and the algorithm can be tested without the database.
 
+### Backend — what FastAPI is and the plan (2026-12-07)
+[↑ Back to contents](#contents)
+- **Question: "wtf is FastAPI?"**
+  - Until now, every script ran once and stopped (`fetch_rss.py`, `insert_posts.py`, `reshuffle.py`). A **backend** is different: it starts and then **waits**, answering requests for as long as it runs.
+  - The website can't talk to Supabase itself, because that would put the database password in every visitor's browser. So the website asks the backend, and only the backend holds the password.
+  - FastAPI is the Python library for writing that waiting program. You write a normal function and put a **decorator** (a line starting with `@` above a function, which registers it somewhere) such as `@app.get("/posts")` on top. Now visiting `/posts` runs that function.
+  - Whatever the function returns (a list of dicts, say) is sent back as JSON.
+  - **Type annotations matter here.** In the reshuffle script they were optional decoration. FastAPI actually reads them: `page: int` means `?page=abc` is rejected with a **422** error (the HTTP code for "your request was the wrong shape") before your function even runs.
+  - **Pydantic** is the library FastAPI uses for those checks. You can describe a post as a class with typed fields, and FastAPI uses it to check and shape the JSON going out.
+  - **Uvicorn** is the server program that holds the network port open and passes each request to FastAPI. `fastapi dev main.py` starts Uvicorn for you and restarts it whenever you save.
+  - `/docs` is a page FastAPI builds automatically, listing every endpoint with a "Try it out" button. It's how you'll test before the React site exists.
+- **How it links to what you're learning:**
+  - CSC343: the endpoint is a thin wrapper around one SQL query. `ORDER BY feed_position` uses the index from Phase C, and `LIMIT`/`OFFSET` is the pagination decided under A2.
+  - Phase 3 Applied ML: FastAPI is the most common way to serve an ML model. A `/predict` endpoint is the same shape as `/posts`: take input, run something, return JSON. The topic filter could later sit behind an endpoint like this.
+- **The plan, step by step (proposed 2026-12-07, nothing decided yet beyond what's in A2):**
+  0. Commit the stage 6 reshuffle work, so the backend starts from a clean commit.
+  1. Install: `pip install "fastapi[standard]"` in the venv, then add the version to `requirements.txt`. `[standard]` brings Uvicorn and the `fastapi` command with it.
+  2. Hello world: a `main.py` with one endpoint that returns `{"hello": "world"}`. Run `fastapi dev main.py`, open `http://127.0.0.1:8000/docs`. This proves the setup works before any database code is added.
+  3. Response shape (**cheap now, painful later**: the React code will be written against it):
+     - Which columns to send. `id`, `type`, `source`, `title`, `url`, `author`, `body`, `published_at`, `video_id` and the counts are useful to the website. `fetched_at`, `feed_position` and `channel_id` probably aren't.
+     - Whether to send a bare list or a wrapper like `{"page": 2, "posts": [...], "has_more": true}`. The wrapper lets infinite scroll know when to stop, and adding fields to it later doesn't break anything. A bare list can't grow like that.
+  4. The endpoint: connect with the same `.env` connection string as the other scripts, run the SELECT with `%s` placeholders for limit and offset, turn the rows into dicts, return them.
+  5. Edge cases:
+     - A page past the end should return an empty list, not an error. The website treats empty as "no more posts".
+     - `page=0` or `page=-1` would make a negative offset. FastAPI can reject it with a minimum value on the parameter.
+     - New posts inserted after the last reshuffle have `feed_position` NULL. Postgres sorts NULLs **last** in ascending order, so they'd quietly appear at the end. Decide: hide them with `WHERE feed_position IS NOT NULL`, or accept that.
+  6. Test by hand in `/docs`: page 1, page 5 (should be empty with 87 posts), `page=0`, `page=abc`.
+- **Steps 1–2 done (2026-12-07):**
+  - The user asked whether the FastAPI setup counts as boilerplate under the "setup work is fine for Claude to write" rule. Answer: installing packages and editing `requirements.txt` clearly does. The hello-world `main.py` is borderline, because it's code, but it's the same few lines in every FastAPI project and the user explicitly asked. The `/posts` endpoint (steps 3–6) is real project code, so the user writes it.
+  - Installed `fastapi[standard]==0.165.2` (with Uvicorn 0.55.0). Checked with FastAPI's test client: `/` returned `{"hello": "world"}` and `/docs` loaded.
+  - What each line of `main.py` does:
+    - `from fastapi import FastAPI` loads the library.
+    - `app = FastAPI()` creates the application object. Every endpoint gets attached to it, and `fastapi dev main.py` looks for a variable called `app`.
+    - `@app.get("/")` is the decorator. It means: when a browser sends a GET request to `/`, run the function below.
+    - `def hello(): return {"hello": "world"}` is a normal function. FastAPI turns the dict it returns into JSON.
+  - The step-0 commit was already done in `b54f634`. The TODO list hadn't been updated, so Claude suggested committing again; next time, check `git log` before suggesting a commit.
+- **Question: "I'm getting some error" (2026-12-07).** The error was a `KeyboardInterrupt` traceback plus "WatchFiles detected changes in venv\Lib\site-packages\rich\...".
+  - The traceback isn't a bug in `main.py`. It's the server being killed partway through starting up, over and over.
+  - `fastapi dev` turns on **auto-reload**: a watcher (a library called WatchFiles) looks at every `.py` file in the project folder, and restarts the server when one changes.
+  - "Every `.py` file in the project folder" includes the thousands inside `venv`.
+  - The project lives in OneDrive, which syncs files in the background and touches them as it goes. That was busiest right after `pip install`, because it had just added new packages like `rich`. Each touch looks like a change, so the server restarted, and a restart that lands mid-import shows up as `KeyboardInterrupt`.
+  - Fix: tell the watcher to ignore `venv`. `fastapi dev` only has `--reload-dir` (watch only these folders), and `main.py` sits in the same folder as `venv`. So we run uvicorn directly instead, which also has `--reload-exclude`:
+    - `uvicorn main:app --reload --reload-exclude "$PWD\venv"`
+    - `main:app` means "in the file `main.py`, use the variable `app`".
+    - `$PWD` is PowerShell's current folder, so this becomes the full path to `venv`.
+  - Why the path must be absolute: uvicorn stores a bare `venv` as a relative path and compares it against each changed file's full parent folders (`C:\Users\...\build#1\venv\...`). A relative path never equals an absolute one, so nothing is excluded and you get no warning. Tested: with plain `venv` the server still reloaded on a venv change. With the absolute path, it ignored venv changes and still reloaded when `main.py` was saved.
+  - The deeper cause is having the venv inside OneDrive. Moving the project out of OneDrive is the full fix, but the exclude flag is enough for now.
+- **Question: "wtf does `@app.get("/")` mean?" (2026-12-07)**
+  - It's three pieces: `@`, `app.get`, and `"/"`.
+  - `"/"` is the **path**: the part of the address after the server name. `http://127.0.0.1:8000/` has path `/`. `http://127.0.0.1:8000/posts?page=2` has path `/posts`; the `?page=2` is a separate **query parameter**, not part of the path.
+  - `get` is the **HTTP method**: the kind of request. GET means "give me something" and is what a browser sends when you type an address. Others exist (POST = "here's new data", DELETE = "remove this"), and `app.post(...)` would register a function for those instead. The feed only reads, so it only needs GET.
+  - `app` is the FastAPI object made on the line above, `app = FastAPI()`. It keeps a list of "this method + this path → run this function".
+  - `@` makes it a **decorator**: it applies to the function defined directly below it. Here it means "add `hello` to `app`'s list, under GET `/`". It doesn't run `hello`; it just registers it.
+  - So the whole thing reads: "when a GET request arrives for `/`, call `hello()` and send back what it returns."
+  - What it's short for: `@app.get("/")` above `def hello()` is the same as writing `def hello(): ...` and then `hello = app.get("/")(hello)` underneath. `app.get("/")` builds a registering function, and that function is then called with `hello`. The `@` line is just the readable way to write that.
+  - The function name `hello` doesn't matter to the browser; only the path does. It shows up as the label on `/docs`.
+  - For `/posts`, the line will be `@app.get("/posts")`, and `page` becomes a parameter of the function below it.
+- **Question: "Where is the requirements folder for my virtual environment, and why isn't FastAPI part of it?" (2026-12-07, after moving out of OneDrive)**
+  - Misunderstanding: `requirements.txt` is a **file** in the project folder, not a folder inside the venv. The venv doesn't read it or update it.
+  - Two separate things:
+    - `requirements.txt` is a **shopping list** you keep by hand: which packages, at which versions. It's committed to Git so the venv can be rebuilt anywhere.
+    - The venv's `venv\Lib\site-packages` folder is **what's actually installed**. It's not in Git and can be deleted and rebuilt at any time.
+  - `pip install fastapi` changes only the second one. You have to add the line to `requirements.txt` yourself (that's what was done for `fastapi[standard]==0.165.2`).
+  - `pip install -r requirements.txt` goes the other way: it reads the list and installs everything on it. That's how the venv was rebuilt after the move.
+  - Checked: FastAPI **was** on the list and **is** installed in the new venv. Both the 3.15 and 3.13 global Pythons don't have it.
+  - So "FastAPI is missing" means the tool showing it was looking at a global Python. VS Code had just saved `"python-envs.defaultEnvManager": "ms-python.python:system"` to `.vscode/settings.json`, which points it at system Python. The fix is "Python: Select Interpreter" → the `venv` one.
+  - Side notes from the check: the rebuilt venv uses Python 3.15.2, not 3.13 like before, and everything imports fine.
+  - **Changed (2026-12-07):** the user wants the venv on Python 3.13, the version it used before the move.
+    - It was deleted and recreated with `C:\Users\khush\AppData\Local\Programs\Python\Python313\python.exe -m venv venv`, then `pip install -r requirements.txt`.
+    - Result: Python 3.13.17, every package imports, and the hello endpoint still returns `{"hello": "world"}`.
+    - Why it came out as 3.15 the first time: plain `python -m venv venv` uses whichever Python comes first on the **PATH** (the list of folders Windows searches for a command), and that's 3.15.
+    - To choose a version, run that version's `python.exe` by its full path, or use `py -3.13 -m venv venv` if the Python launcher is installed. Uvicorn came in as 0.56.0 rather than 0.55.0, because only FastAPI is pinned and it accepts a range of Uvicorn versions.
+- **Question: "What's the difference between `http://127.0.0.1:8000` and `http://127.0.0.1:8000/docs`?" (2026-12-07)**
+  - They're the same server. Only the **path** (the part after the port) differs, and each path runs something different.
+  - `127.0.0.1` means "this computer". It's also called **localhost**. Nobody else can reach it, which is fine while building.
+  - `8000` is the **port**: a numbered door on the computer. The server listens on door 8000, so the URL has to name it.
+  - `/` (the first link) runs **your** endpoint, the `@app.get("/")` function in `main.py`. The browser shows the raw JSON it returned: `{"hello": "world"}`. This is what the React site will call, e.g. `/posts?page=1`.
+  - `/docs` is a page **FastAPI builds for you**. You didn't write it. It lists every endpoint in `main.py`, and its "Try it out" button sends a real request and shows the response. It's for you, the developer, not for visitors.
+  - When you add `/posts`, it appears on `/docs` automatically, with a box for typing `page`.
+- **Steps 3–6: the `/posts` endpoint (written by Claude at the user's request, 2026-12-07)**
+  - The user asked Claude to write the endpoint, rather than writing it themselves after steps 1–2.
+  - **Decision: the response is a wrapper, not a bare list.** It looks like `{"page": 2, "posts": [...], "has_more": true}`.
+    - Rejected: a bare list `[...]`. The website could only guess it had reached the end when a page came back short or empty, and nothing could be added later without breaking the React code.
+    - Adding a field to the wrapper later (say `"total"`) doesn't break anything, because old code just ignores fields it doesn't read.
+  - **Decision: which columns are sent.** The query names each column instead of using `SELECT *`.
+    - Sent: `id`, `type`, `source_type`, `source`, `title`, `url`, `author`, `body`, `published_at`, `video_id`, `view_count`, `like_count`, `comment_count`.
+    - Not sent: `fetched_at` (internal bookkeeping), `feed_position` (the order of the list already shows it) and `channel_id` (not shown on the site).
+    - Naming columns is SQL **projection** from CSC343: choosing which columns come back. It also means a column added to the table later won't leak into the website by accident.
+  - **Decision: posts with no `feed_position` are hidden** (`WHERE feed_position IS NOT NULL`).
+    - New posts inserted after the last reshuffle have a NULL position. Postgres sorts NULLs last in ascending order, so without the `WHERE` they'd pile up at the end of the feed in no particular order.
+    - Rejected: showing them at the end. Hiding them keeps the feed-mixing rule true for everything on screen. Running `reshuffle.py` puts them in the feed.
+  - **How it works, line by line:**
+    - `load_dotenv()` and `os.getenv("DATABASE_URL")` are the same two lines as in `reshuffle.py`.
+    - `PAGE_SIZE = 20` is a **constant** (a name for a value that never changes), so 20 isn't typed in three places.
+    - `page: int = Query(default=1, ge=1)`: `page` comes from the `?page=` part of the URL. `int` means FastAPI converts the text `"2"` into the number 2, or rejects `abc`. `default=1` means `/posts` alone is page 1. `ge=1` means "greater than or equal to 1", so `page=0` is rejected with a 422 before the function runs.
+    - `offset = (page - 1) * PAGE_SIZE`: page 1 skips 0 rows, page 2 skips 20, page 3 skips 40.
+    - `row_factory=dict_row`: psycopg normally returns each row as a tuple, like `(20, 'video', ...)`. With `dict_row` it returns `{"id": 20, "type": "video", ...}` instead, which FastAPI can turn straight into JSON with the right names.
+    - `LIMIT %s OFFSET %s` with `(PAGE_SIZE + 1, offset)`: placeholders as always (A6 safety rule), even though these values are numbers FastAPI has already checked.
+    - **The "+1 trick":** it asks for 21 rows. If 21 come back, at least one post exists after this page, so `has_more = True`. `rows[:PAGE_SIZE]` then keeps only the first 20. This avoids a second query like `SELECT COUNT(*)` just to know whether there's more.
+    - The `with` blocks close the connection when the request is done, so connections don't pile up.
+    - The return value is a plain dict. FastAPI converts it to JSON, including `published_at`, which becomes text like `"2026-10-17T16:09:26+00:00"`.
+  - **Test results (real database, 87 posts):** pages 1–4 gave 20 posts each with `has_more: true`, page 5 gave 7 with `has_more: false`, `page=0` gave 422 "greater than or equal to 1", `page=abc` gave 422 "valid integer", and `/posts` with no page gave page 1.
+  - **Still to come:** CORS, when the React site first calls the backend.
+- **Questions about the `/posts` code, asked "as if building it from scratch" (2026-12-07)**
+  - **The big picture behind all four:** the browser thinks in **pages** ("give me page 3"), but the database only knows **rows**. The endpoint's job is to translate "page 3" into "rows 41 to 60, in feed order". `offset`, `OFFSET`, `Query` and `dict_row` are the pieces of that translation.
+  - **"What does `OFFSET %s` do in the query?"**
+    - `OFFSET n` tells Postgres to skip the first `n` rows of the sorted result before returning any. `LIMIT n` says to return at most `n` after that.
+    - They work together. With the 87 posts sorted by `feed_position`: `LIMIT 20 OFFSET 0` is positions 1–20, `LIMIT 20 OFFSET 20` is 21–40, and `LIMIT 20 OFFSET 80` is 81–87 (only 7 are left).
+    - The order of operations is: filter (`WHERE`), sort (`ORDER BY`), skip (`OFFSET`), then take (`LIMIT`). Skipping only makes sense after sorting, otherwise "the first 20" could be any 20.
+    - `%s` is the usual placeholder. The actual number is passed in the tuple after the SQL.
+  - **"What's `offset = (page - 1) * PAGE_SIZE` doing?"**
+    - It works out the number for `OFFSET`: how many posts come **before** the requested page.
+    - Page 1 → (1 − 1) × 20 = 0, so skip nothing. Page 2 → 20. Page 3 → 40. Page 5 → 80.
+    - It's `page - 1` because pages start at 1 but skipping starts at 0. Before page 3 there are two full pages, not three.
+  - **"What is `page: int = Query(default=1, ge=1)` doing?"**
+    - Read it in three parts:
+      - `page` is the name, and it must match the URL: `/posts?page=3` fills in `page`. FastAPI matches them by name.
+      - `: int` tells FastAPI to convert the text `"3"` from the URL into the number 3, and to reject `?page=abc` with a 422.
+      - `= Query(default=1, ge=1)` is the default value plus extra rules. `default=1` means plain `/posts` is page 1. `ge=1` means "greater than or equal to 1".
+    - Why `ge=1` matters: `page=0` gives an offset of −20. Postgres refuses a negative OFFSET, so the user would get a confusing 500 "server error" instead of a clear 422 "page must be at least 1".
+    - Simpler version: `page: int = 1` alone gets the conversion and the default. `Query(...)` is only needed for the extra `ge=1` rule. The alternative, an `if page < 1:` check inside the function, works too but takes more code.
+  - **"What is `dict_row`?"**
+    - By default, psycopg gives each row back as a **tuple**: values only, no names. In `reshuffle.py` that's why rows looked like `(5, 'rss')` and you used `row[0]` and `row[1]`.
+    - FastAPI would turn a tuple into a JSON list like `[20, "video", "youtube", "clipsAI", "Gangster Dog", ...]`. React would have to know that position 4 is the title, and adding a column would shift every position.
+    - `row_factory=dict_row` tells psycopg to build each row as a **dict** instead: `{"id": 20, "type": "video", "title": "Gangster Dog", ...}`. The keys are the column names from the `SELECT`.
+    - A **row factory** is just "the function psycopg uses to build each row". `dict_row` is one that comes with psycopg (`from psycopg.rows import dict_row`).
+    - Without it, you'd have to build each dict yourself in a loop, pairing each column name with its value.
+- **Deliberately not doing yet:** a connection pool (reusing open connections between requests), `async` functions, cursor pagination, login, automated API tests. One connection per request is slower but simple, and fine for one user on a laptop.
+
 ## 7. Project history
 [↑ Back to contents](#contents)
 
@@ -1054,6 +1184,21 @@ These were explored out of interest. None are part of the first version.
 - **Environment variable:** a named setting held in a terminal's memory and passed to every program started from it. `.env` files are one way to set them. A terminal may already hold one, and `load_dotenv()` won't overwrite it by default.
 - **Execution policy (PowerShell):** a Windows setting that decides whether PowerShell may run script files (`.ps1`). The default, `Restricted`, blocks them all. `RemoteSigned` allows your own scripts and blocks unsigned downloaded ones.
 - **FastAPI:** a Python library for building the backend. It handles requests like `GET /posts?page=2`, queries the database, and returns JSON.
+- **Auto-reload:** a development mode where the server watches project files and restarts itself whenever one is saved, so code changes show up without restarting by hand.
+- **HTTP method:** the kind of web request. GET asks for data; POST sends new data; DELETE removes something.
+- **Endpoint:** one URL plus the function that answers it, e.g. `GET /posts` → the function that returns posts.
+- **Decorator:** a line starting with `@` above a function, which registers or wraps that function. `@app.get("/posts")` tells FastAPI to run the function when `/posts` is visited.
+- **Path (URL):** the part of a web address after the server name, e.g. `/posts` in `http://127.0.0.1:8000/posts?page=2`.
+- **Query parameter:** a `name=value` pair after the `?` in a URL, e.g. `page=2`.
+- **Localhost / 127.0.0.1:** the address that means "this computer". A server on it can only be reached from your own machine.
+- **Port:** a numbered door on a computer that one program listens on, e.g. 8000 for the dev server. It's the `:8000` in a URL.
+- **Projection (SQL):** choosing which columns a query returns, by naming them in `SELECT` instead of using `SELECT *`.
+- **Row factory (psycopg):** the function psycopg uses to build each row it returns. The default gives tuples; `dict_row` gives dicts keyed by column name.
+- **Pydantic:** the Python library FastAPI uses to check data against type annotations and shape the JSON it returns.
+- **Uvicorn:** the server program that listens for web requests and passes them to FastAPI.
+- **HTTP 422:** the error code FastAPI returns when a request has the wrong shape, e.g. `?page=abc` for an `int`.
+- **CORS:** a browser rule that blocks a web page from calling a backend at a different address unless the backend says it's allowed.
+- **Connection pool:** a set of database connections kept open and reused between requests, instead of opening a new one each time.
 - **Global Python vs venv Python:** the global Python is installed once for the whole computer. A venv's Python is the project's own. Which one runs depends on the interpreter selected in VS Code or the terminal; a traceback's file paths reveal which it was.
 - **Glob pattern:** wildcard syntax for matching file names, such as `*`, `?` and `[abc]`. `.gitignore` uses it. Put `\` in front of a special character to mean it literally.
 - **Hashing:** turning a key into a number with a fixed formula, then using that number to jump straight to a storage slot. It's why `key in some_dict` is fast whatever the dict's size, while `x in some_list` checks items one by one. Postgres has hash indexes based on the same idea, but its default index type is a B-tree.

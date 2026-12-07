@@ -22,7 +22,9 @@
 - ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
 - ✅ Reshuffle: `reshuffle.py` reads the posts, builds a valid order and writes every post's `feed_position` in one transaction (2026-12-05). Unit-testing the user's own version is deferred.
 - 📊 With the reshuffle done, the first version is about **34% done** (2026-12-05).
-- ➡️ **Now: the backend, FastAPI `GET /posts?page=N`.** It's the next step toward the first milestone, a working feed on your own computer.
+- ✅ Backend: `GET /posts?page=N` in `main.py` returns 20 posts per page from Supabase, in feed order. The user ran it and confirmed it works (2026-12-07).
+- 📊 With the backend done, the first version is about **42% done** (2026-12-07). The backend was weighted at 8% (NOTES §9).
+- ➡️ **Now: the frontend, a basic React page.** It's the last step before the first milestone, a working feed on your own computer.
 
 ## Contents
 - [How to use this file](#how-to-use-this-file)
@@ -50,6 +52,10 @@
     - [The feed ordering rule (decided 2026-10-07)](#the-feed-ordering-rule-decided-2026-10-07)
     - [The algorithm (decided 2026-11-28)](#the-algorithm-decided-2026-11-28)
     - [How the script works](#how-the-script-works)
+  - [Backend (`main.py`, planned 2026-12-07)](#backend-mainpy-planned-2026-12-07)
+    - [What FastAPI is](#what-fastapi-is)
+    - [The plan (all steps done)](#the-plan-all-steps-done)
+    - [How the endpoint works](#how-the-endpoint-works)
 - [7. TODO](#7-todo)
 
 ---
@@ -305,6 +311,50 @@
 
 *Full context → [NOTES §6](NOTES.md#6-database)*
 
+### Backend (`main.py`, planned 2026-12-07)
+[↑ Back to contents](#contents)
+
+#### What FastAPI is
+[↑ Back to contents](#contents)
+- **FastAPI** is a Python library that turns ordinary Python functions into URLs a browser can call.
+- Each URL-plus-function pair is an **endpoint**. Example: `GET /posts?page=2` runs a function that queries Supabase and returns 20 posts.
+- FastAPI turns the function's return value into **JSON** (a text format for data that Python and JavaScript can both read).
+- FastAPI reads the function's **type annotations** to check incoming values. For example, `page: int` rejects `?page=abc` automatically.
+- FastAPI makes a free test page at `/docs` where every endpoint can be tried in the browser.
+- **Uvicorn** is the program that actually listens for requests and hands them to FastAPI. FastAPI is the menu; Uvicorn is the waiter.
+
+#### The plan (all steps done)
+[↑ Back to contents](#contents)
+- Step 0: commit the stage 6 reshuffle work. Already done in `b54f634`.
+- Step 1 (done 2026-12-07): `fastapi[standard]==0.165.2` is installed in the venv and listed in `requirements.txt`. It brought Uvicorn 0.55.0 with it.
+- Step 2 (done 2026-12-07): `main.py` has one hello-world endpoint at `/`. Open `http://127.0.0.1:8000/docs` once the server is running.
+- `requirements.txt` is a list of packages kept by hand. `pip install` doesn't update it; add each new package yourself.
+- **Start the server with** `uvicorn main:app --reload --reload-exclude "$PWD\venv"`, run from `build#1` with the venv active. Don't use `fastapi dev main.py`.
+- `--reload` restarts the server whenever a project file is saved.
+- The exclude is needed because OneDrive keeps touching files inside `venv`, which made the server restart in a loop.
+- The venv path must be absolute (`$PWD\venv`). A bare `venv` is silently ignored on this uvicorn version.
+- Steps 1–2 counted as setup, so Claude did them at the user's request.
+- Steps 3–6: the user then asked Claude to write the `/posts` endpoint too (2026-12-07).
+- Step 3 (decided 2026-12-07): the response is a wrapper, `{"page": 2, "posts": [...], "has_more": true}`, not a bare list.
+- `has_more` tells the website's infinite scroll when to stop asking for pages.
+- Each post sends `id`, `type`, `source_type`, `source`, `title`, `url`, `author`, `body`, `published_at`, `video_id` and the three YouTube counts.
+- `fetched_at`, `feed_position` and `channel_id` are not sent, because the website has no use for them.
+- Step 4 (done): `GET /posts?page=N` uses `ORDER BY feed_position LIMIT %s OFFSET %s`.
+- Step 5 (decided 2026-12-07): posts with no `feed_position` (inserted since the last reshuffle) are hidden with `WHERE feed_position IS NOT NULL`. Run `reshuffle.py` to make them appear.
+- A page past the end returns an empty `posts` list with `has_more: false`, not an error.
+- `page=0` or `page=abc` is rejected with a 422 error. Leaving `page` out means page 1.
+- Step 6 (done): tested against the real database. Pages 1–4 return 20 posts each, page 5 returns 7 with `has_more: false` (87 in total), and `page=0` and `page=abc` both give 422.
+
+#### How the endpoint works
+[↑ Back to contents](#contents)
+- It connects with `DATABASE_URL` from `.env`, the same way the other scripts do.
+- It opens one new database connection per request. That's simple and fast enough for one person on a laptop.
+- `dict_row` makes each row come back as a dict (`{"id": 5, "title": ...}`), which FastAPI turns straight into JSON.
+- It asks for 21 rows instead of 20. If the 21st comes back, there's another page, so `has_more` is true. The 21st is then dropped.
+- **CORS** (the browser rule that blocks a website from calling a backend on a different address unless the backend allows it) is added in the frontend step, not now.
+
+*Full context → [NOTES: Backend](NOTES.md#backend--what-fastapi-is-and-the-plan-2026-12-07)*
+
 ## 7. TODO
 [↑ Back to contents](#contents)
 
@@ -315,9 +365,11 @@
 - [x] Choose a version: B, one post at a time. The user wrote it in `reshuffle.py`, and Claude finished it (2026-12-04)
 - [x] Ran `reshuffle.py` on the real data (2026-12-05)
 - [x] `reshuffle.py`, stage 6: `feed_position` written for every post (2026-12-05)
-- [ ] Commit the stage 6 work and the test file
-- [ ] The backend: FastAPI `GET /posts?page=N` ← you are here
-- [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer)
+- [x] Commit the stage 6 work and the test file (`b54f634`)
+- [x] Backend steps 1–2: FastAPI installed, hello-world `main.py` runs (2026-12-07)
+- [x] The backend: FastAPI `GET /posts?page=N` (2026-12-07)
+- [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer) ← you are here
+- [ ] Add CORS to `main.py` when the React site first calls the backend
 
 **Next**
 - [ ] Choose an LLM service (needed for AI text and for the topic filter)
@@ -327,6 +379,9 @@
 - [ ] Later: point the unit tests (now `ai_gen_reshuffle_algorithm_tests.py`) at the user's own function (deferred 2026-12-05)
 
 **Housekeeping**
+- [x] Moved the project out of OneDrive to `C:\Users\khush\Documents\Building - documents folder\build#1`, and rebuilt the venv there from `requirements.txt` (2026-12-07). The venv was then rebuilt again on **Python 3.13.17** at the user's request, and has FastAPI 0.165.2.
+- [ ] Point VS Code at the venv ("Python: Select Interpreter"). It currently defaults to system Python, which doesn't have FastAPI.
+- [ ] Check whether plain `fastapi dev main.py` works now that the project is outside OneDrive. If it does, it replaces the `--reload-exclude` command.
 - [x] Fixed (checked 2026-12-05): the venv now runs on `C:\Users\khush\...\Python313` (3.13.17) and has psycopg 3.3.9. The original problem: recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
 
 **Done**
