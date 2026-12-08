@@ -56,6 +56,9 @@
     - [What FastAPI is](#what-fastapi-is)
     - [The plan (all steps done)](#the-plan-all-steps-done)
     - [How the endpoint works](#how-the-endpoint-works)
+  - [Frontend (React, planned 2026-12-07)](#frontend-react-planned-2026-12-07)
+    - [What React is](#what-react-is)
+    - [The plan (steps 1–2 done)](#the-plan-steps-12-done)
 - [7. TODO](#7-todo)
 
 ---
@@ -329,10 +332,9 @@
 - Step 1 (done 2026-12-07): `fastapi[standard]==0.165.2` is installed in the venv and listed in `requirements.txt`. It brought Uvicorn 0.55.0 with it.
 - Step 2 (done 2026-12-07): `main.py` has one hello-world endpoint at `/`. Open `http://127.0.0.1:8000/docs` once the server is running.
 - `requirements.txt` is a list of packages kept by hand. `pip install` doesn't update it; add each new package yourself.
-- **Start the server with** `uvicorn main:app --reload --reload-exclude "$PWD\venv"`, run from `build#1` with the venv active. Don't use `fastapi dev main.py`.
+- **Start the server with** `fastapi dev main.py`, run from `build#1` with the venv active (confirmed working 2026-12-07, after the move out of OneDrive).
 - `--reload` restarts the server whenever a project file is saved.
-- The exclude is needed because OneDrive keeps touching files inside `venv`, which made the server restart in a loop.
-- The venv path must be absolute (`$PWD\venv`). A bare `venv` is silently ignored on this uvicorn version.
+- Inside OneDrive it restarted in a loop, because OneDrive kept touching files in `venv`. Keep the project out of OneDrive (LESSONS: "Venv inside OneDrive").
 - Steps 1–2 counted as setup, so Claude did them at the user's request.
 - Steps 3–6: the user then asked Claude to write the `/posts` endpoint too (2026-12-07).
 - Step 3 (decided 2026-12-07): the response is a wrapper, `{"page": 2, "posts": [...], "has_more": true}`, not a bare list.
@@ -354,6 +356,37 @@
 - **CORS** (the browser rule that blocks a website from calling a backend on a different address unless the backend allows it) is added in the frontend step, not now.
 
 *Full context → [NOTES: Backend](NOTES.md#backend--what-fastapi-is-and-the-plan-2026-12-07)*
+
+### Frontend (React, planned 2026-12-07)
+[↑ Back to contents](#contents)
+
+#### What React is
+[↑ Back to contents](#contents)
+- **React** is a JavaScript library for building web pages out of **components**: small reusable pieces, such as one `Post` card that's used 87 times.
+- A component is a JavaScript function that returns what should appear on screen, written in **JSX** (HTML-like tags inside JavaScript).
+- **State** is data a component remembers and can change, such as the list of posts loaded so far. When state changes, React redraws that part of the page by itself.
+- **Node.js** runs JavaScript outside the browser. React's tools need it.
+- **npm** is Node's package installer, the JavaScript version of pip. `package.json` plays the role of `requirements.txt`, and the `node_modules` folder plays the role of `venv`.
+- **Vite** is the tool that creates the React project and runs a dev server with auto-reload, like `fastapi dev` does for the backend.
+- While building, two servers run at once: the backend on port 8000 and the React site on port 5173. The browser loads the site from 5173, and the site asks 8000 for posts.
+
+#### The plan (steps 1–2 done)
+[↑ Back to contents](#contents)
+- Step 1 (done 2026-12-07): Node.js 26.14.0 LTS (long-term-support) was installed with `winget`. It brought npm 11.21.3.
+- Step 2 (done 2026-12-07): `npm create vite@latest frontend -- --template react` created `frontend/`, and `npm install` added React 19 and Vite 8.
+- Start the React dev server with `npm run dev`, run from inside `frontend/`. It serves the site at `http://localhost:5173`.
+- `frontend/node_modules` is listed in the `.gitignore` Vite created, so it's never committed.
+- ✅ **Fixed:** the `#` in `build#1` broke Vite's production build (`npm run build` fails with "Could not load src/assets/hero.png"). The dev server works. **Decided (2026-12-07): rename `build#1` to `build1`.** The user renamed it with VS Code closed, the venv was rebuilt, and `npm run build` now succeeds.
+- Step 3: learn just enough JavaScript and React: components, JSX, props, state (`useState`) and effects (`useEffect`).
+- Step 4: fetch page 1 from `/posts`. The browser will block this with a **CORS** error until `main.py` allows the React site's address.
+- Step 5: show the posts, with one card design per `type`: a text card, and a video card with the YouTube player. Every card shows a satire label and a link to the source.
+- Step 6: load more pages. First with a "Load more" button, then automatically when you scroll near the bottom. Stop when `has_more` is false.
+- Step 7: basic styling, a single centred column like Instagram. This completes the first milestone.
+- **Decided (2026-12-07):** plain JavaScript, not TypeScript.
+- **Decided (2026-12-07):** the React project lives in its own `frontend/` folder inside `build#1`.
+- **Decided (2026-12-07):** Vite is the build tool.
+
+*Full context → [NOTES: Frontend](NOTES.md#frontend--what-react-is-and-the-plan-2026-12-07)*
 
 ## 7. TODO
 [↑ Back to contents](#contents)
@@ -379,9 +412,11 @@
 - [ ] Later: point the unit tests (now `ai_gen_reshuffle_algorithm_tests.py`) at the user's own function (deferred 2026-12-05)
 
 **Housekeeping**
+- [x] Renamed `build#1` to `build1`, rebuilt the venv on Python 3.13.17, and `npm run build` now succeeds (2026-12-07)
+- [x] Pointed VS Code at `build1env` (2026-12-08)
 - [x] Moved the project out of OneDrive to `C:\Users\khush\Documents\Building - documents folder\build#1`, and rebuilt the venv there from `requirements.txt` (2026-12-07). The venv was then rebuilt again on **Python 3.13.17** at the user's request, and has FastAPI 0.165.2.
 - [ ] Point VS Code at the venv ("Python: Select Interpreter"). It currently defaults to system Python, which doesn't have FastAPI.
-- [ ] Check whether plain `fastapi dev main.py` works now that the project is outside OneDrive. If it does, it replaces the `--reload-exclude` command.
+- [x] Plain `fastapi dev main.py` works now that the project is outside OneDrive, so the `--reload-exclude` workaround is retired (2026-12-07)
 - [x] Fixed (checked 2026-12-05): the venv now runs on `C:\Users\khush\...\Python313` (3.13.17) and has psycopg 3.3.9. The original problem: recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
 
 **Done**

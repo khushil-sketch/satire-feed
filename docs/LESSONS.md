@@ -14,6 +14,7 @@ Mistakes, wrong assumptions and traps, written up in depth so they can be reused
   - [`pip.exe` broken after moving the project folder](#pipexe-broken-after-moving-the-project-folder)
   - [`[ ]` left around the Supabase password](#--left-around-the-supabase-password)
   - [Console shows `?` for curly quotes and dashes](#console-shows--for-curly-quotes-and-dashes)
+  - [★ Venv inside OneDrive made the dev server restart in a loop](#-venv-inside-onedrive-made-the-dev-server-restart-in-a-loop)
 - [Git](#git)
   - [`.gitignore`: quotes and `[ ]` don't mean what they look like](#gitignore-quotes-and---dont-mean-what-they-look-like)
   - [`.gitignore` doesn't untrack files already committed](#gitignore-doesnt-untrack-files-already-committed)
@@ -62,7 +63,7 @@ Fix · Rule for next time · Concept
 [↑ Back to contents](#contents)
 | Area | Entries |
 |---|---|
-| [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes |
+| [Environment & tooling](#environment--tooling) | ★ Stale `DATABASE_URL` in the terminal · ★ Chat history deleted after 30 days · `pip.exe` broken after moving the folder · `[ ]` left around the Supabase password · Console shows `?` for curly quotes · ★ Venv inside OneDrive made the dev server restart in a loop |
 | [Git](#git) | `.gitignore`: quotes and `[ ]` · `.gitignore` doesn't untrack committed files |
 | [Data & sources](#data--sources) | Guessing feed URLs · "Three tiers" of content depth · ClickHole cruder than its headlines · Stale cache of normalized output · "Raw feed output can't be saved as JSON" |
 | [Database](#database) | ★ `""` vs NULL under a UNIQUE constraint · ★ Closing without committing silently discards every insert · psycopg calls savepoints "nested transactions" |
@@ -176,6 +177,33 @@ It kept failing after the `.env` line had been fixed (see "`[ ]` left around the
 **Fix / Rule for next time** — don't judge text data by how it prints in the terminal; open the JSON file in VS Code. Always open files with `encoding="utf-8"` explicitly — *that's* what keeps stored data correct on Windows.
 
 **Concept** — text encoding (UTF-8 vs cp1252).
+
+---
+
+### ★ Venv inside OneDrive made the dev server restart in a loop
+[↑ Back to contents](#contents)
+`Gotcha · Environment · 2026-12-07` · criteria 1, 2, 4, 5
+
+**Symptom** — `fastapi dev main.py` never settled. It printed a `KeyboardInterrupt` traceback (ending in Python's own `codecs`, `logging` and `asyncio` files) and messages like:
+```
+WatchFiles detected changes in 'venv\Lib\site-packages\rich\text.py', ... Reloading...
+```
+
+**What was actually wrong** — nothing in `main.py`. `fastapi dev` turns on **auto-reload**: it watches every `.py` file under the project folder and restarts the server when one changes. That includes the thousands of files in `venv`. The project lived in OneDrive, which touches files as it syncs them, and it was busiest right after `pip install` had just added new packages like `rich`. Every touch counted as a change, so the server restarted over and over, and each restart killed the previous one mid-import.
+
+**Why it was misleading** — the traceback pointed at Python's own library files and `KeyboardInterrupt` (which normally means you pressed Ctrl+C). Neither mentions OneDrive or the watcher. The real clue was the file paths in the "detected changes" line: they were all inside `venv`, which you never edit.
+
+**How we found it** — read the "detected changes" line instead of the traceback. Then tested: touching a file in `venv` triggered a reload. A first fix, `--reload-exclude venv`, didn't work. Reading uvicorn's source showed why: it stores `venv` as a relative path and compares it to each file's absolute parent folders, so it never matches, and it gives no warning. An absolute path (`"$PWD\venv"`) did work.
+
+**Fix** — the workaround was `uvicorn main:app --reload --reload-exclude "$PWD\venv"`. The real fix was moving the whole project out of OneDrive (to `Documents\Building - documents folder`) and rebuilding the venv. After that, plain `fastapi dev main.py` stayed up with no reload loop, confirmed by the user.
+
+**Rule for next time**
+- **Keep code projects, and especially venvs, out of OneDrive** (and Dropbox, iCloud, etc.). Sync tools touch files constantly, and anything that watches files will react.
+- When a traceback makes no sense, read the lines **around** it. The log line before it ("detected changes in …") often names the real cause.
+- A program that "should" ignore something but doesn't: suspect relative vs absolute paths.
+- Moving a project means rebuilding its venv (see "`pip.exe` broken after moving the project folder"). Use the exact Python you want, by full path: `...\Python313\python.exe -m venv venv`. Plain `python` gives whichever version is first on the PATH, which here was 3.15.
+
+**Concept** — auto-reload and file watchers; relative vs absolute paths. See glossary.
 
 ---
 

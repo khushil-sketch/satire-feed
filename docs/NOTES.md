@@ -61,6 +61,7 @@
   - [Reshuffle — the script plan (`reshuffle.py`, planned 2026-11-28)](#reshuffle--the-script-plan-reshufflepy-planned-2026-11-28)
   - [Reshuffle — questions that came up while writing it (2026-11-28)](#reshuffle--questions-that-came-up-while-writing-it-2026-11-28)
   - [Backend — what FastAPI is and the plan (2026-12-07)](#backend--what-fastapi-is-and-the-plan-2026-12-07)
+  - [Frontend — what React is and the plan (2026-12-07)](#frontend--what-react-is-and-the-plan-2026-12-07)
 - [7. Project history](#7-project-history)
 - [8. Future ideas](#8-future-ideas)
 - [9. Timeline estimate](#9-timeline-estimate)
@@ -1021,6 +1022,7 @@ These are the points that took a chat explanation to make sense. They're written
     - `$PWD` is PowerShell's current folder, so this becomes the full path to `venv`.
   - Why the path must be absolute: uvicorn stores a bare `venv` as a relative path and compares it against each changed file's full parent folders (`C:\Users\...\build#1\venv\...`). A relative path never equals an absolute one, so nothing is excluded and you get no warning. Tested: with plain `venv` the server still reloaded on a venv change. With the absolute path, it ignored venv changes and still reloaded when `main.py` was saved.
   - The deeper cause is having the venv inside OneDrive. Moving the project out of OneDrive is the full fix, but the exclude flag is enough for now.
+  - **What changed (2026-12-07):** the user moved the whole project out of OneDrive and rebuilt the venv. Plain `fastapi dev main.py` then stayed up with no reload loop, so it's the start command again, and the `--reload-exclude` workaround is retired. Written up in LESSONS as "★ Venv inside OneDrive made the dev server restart in a loop".
 - **Question: "wtf does `@app.get("/")` mean?" (2026-12-07)**
   - It's three pieces: `@`, `app.get`, and `"/"`.
   - `"/"` is the **path**: the part of the address after the server name. `http://127.0.0.1:8000/` has path `/`. `http://127.0.0.1:8000/posts?page=2` has path `/posts`; the `?page=2` is a separate **query parameter**, not part of the path.
@@ -1102,6 +1104,113 @@ These are the points that took a chat explanation to make sense. They're written
     - A **row factory** is just "the function psycopg uses to build each row". `dict_row` is one that comes with psycopg (`from psycopg.rows import dict_row`).
     - Without it, you'd have to build each dict yourself in a loop, pairing each column name with its value.
 - **Deliberately not doing yet:** a connection pool (reusing open connections between requests), `async` functions, cursor pagination, login, automated API tests. One connection per request is slower but simple, and fine for one user on a laptop.
+
+### Frontend — what React is and the plan (2026-12-07)
+[↑ Back to contents](#contents)
+- **What React is, compared with what you already know:**
+  - The backend is a program that answers requests. The frontend is the page the visitor actually sees and scrolls.
+  - A browser only understands HTML (structure), CSS (looks) and JavaScript (behaviour). React is a JavaScript library that makes building a page like a feed manageable.
+  - **Components:** you build the page from functions. A `Post` function takes one post and returns its card, and a `Feed` function returns a list of `Post` cards. It's like writing a Python function once and calling it 87 times.
+  - **JSX:** inside those functions you write HTML-like tags, e.g. `<h2>{post.title}</h2>`. The `{ }` drops a JavaScript value into the HTML, a bit like an f-string.
+  - **Props:** the inputs passed into a component, like function arguments. `<Post post={...} />` passes one post in.
+  - **State (`useState`):** a variable React watches. The feed keeps "posts loaded so far" and "next page number" in state. When you add page 2's posts to it, React redraws the feed without you touching the page by hand.
+  - **Effects (`useEffect`):** code that runs after the page appears, e.g. "fetch page 1 when the feed first shows up".
+- **The tools, matched to the Python ones:**
+
+| Python side | JavaScript side | What it is |
+|---|---|---|
+| Python | Node.js | Runs the language on your computer |
+| pip | npm | Installs packages |
+| `requirements.txt` | `package.json` | The list of packages the project needs |
+| `venv` | `node_modules` | Where the installed packages actually live (not in Git) |
+| `fastapi dev` | `npm run dev` (Vite) | Dev server that reloads when you save |
+
+- **Why the CORS error will happen in step 4:** the site is served from `http://localhost:5173` and asks `http://127.0.0.1:8000`. The browser counts a different port as a different site, and by default refuses to let one site read another's answers. This protects people: otherwise any website you visit could quietly read data from other sites you're logged into. The fix goes in the **backend**: FastAPI's `CORSMiddleware` lists `http://localhost:5173` as allowed. (It's safe to leave out until then, which is why it was postponed.)
+- **Proposals still to be decided:**
+  - **Vite** to create and run the project. It's the current standard starter. Create React App, which older tutorials use, is deprecated. Next.js is a bigger framework that also does server-side work this project already has a backend for, so it would be overkill for now.
+  - **Plain JavaScript, not TypeScript.** TypeScript adds type annotations to JavaScript, like Python's, and catches mistakes earlier. But it's a second new thing on top of JavaScript and React. It can be added later, file by file. Being honest: this is mildly "cheap now, annoying later", but learning one language at a time matters more here.
+  - **A `frontend/` folder inside `build#1`,** so backend and frontend live in one Git repo and one commit can change both. The Python files stay where they are for now; moving them into a `backend/` folder is tidy but not needed yet.
+  - **A "Load more" button before true infinite scroll.** The button uses the same fetching code, so getting it working first separates "can I load page 2" from "can I tell when the user reached the bottom".
+- **Decided 2026-12-07:** the user chose plain JavaScript and a separate `frontend/` folder, as proposed. Vite was still waiting on the explanation below.
+- **Question: "What the hell is this, is it React and Vite? And what are Create React App and Next.js?" (2026-12-07)**
+  - Misunderstanding: React and Vite aren't alternatives, and they aren't the same thing. You use **both**, and they do different jobs.
+  - **React is what you write your page with.** It's a library: `useState`, components and JSX all come from React.
+  - **Vite is the tool that runs it.** It does three jobs React doesn't:
+    - It creates the starter project (folders, `package.json`, a first component).
+    - It **translates** your code. Browsers don't understand JSX (`<h2>{post.title}</h2>` inside JavaScript), so Vite converts it into plain JavaScript the browser can run.
+    - It runs a **dev server** on port 5173 that reloads the page when you save, and later builds the final files for hosting.
+  - The Python parallel: **React is like FastAPI** (the library your code uses), and **Vite is like `fastapi dev` / Uvicorn** (the thing that runs it and reloads it). You need both.
+  - **Create React App (CRA)** was the old official tool for Vite's job. It's no longer maintained, but many tutorials from before 2023 still say `npx create-react-app`. If a tutorial says that, use Vite instead; the React parts of the tutorial still apply.
+  - **Next.js** is a bigger **framework** built on top of React. It adds its own server: it can run code and serve data, i.e. it's a frontend and a backend in one. This project already has a backend (FastAPI), so Next.js would mean two backends, or rewriting `main.py` in JavaScript. It also adds its own rules (file-based routing, server components) to learn on top of React.
+  - So: **React + Vite** = the page plus a lightweight tool to run it, with FastAPI as the backend. That's the setup.
+- **Steps 1–2 done, set up by Claude at the user's request (2026-12-07):**
+  - Node.js 26.14.0 LTS installed with `winget install --id OpenJS.NodeJS.LTS`. **LTS** (long-term support) is the version that gets bug fixes for years, the safe choice. It brought npm 11.21.3.
+  - A terminal that was already open won't find `node` until it's reopened, because it read the PATH before Node was installed.
+  - `npm create vite@latest frontend -- --template react` created the `frontend/` folder. `--template react` means plain JavaScript; `react-ts` would have been TypeScript.
+  - `npm install` read `package.json` and put React 19.3 and Vite 8.4 into `node_modules`, the same way `pip install -r requirements.txt` fills `venv`.
+  - `package-lock.json` records the **exact** version of every package installed, including the packages those packages need. It **should** be committed, so that a reinstall gets identical versions. (`package.json` only says `^19.3.1`, meaning "19.3.1 or any newer 19.x".)
+  - What Vite created: `index.html` (the one HTML page, with an empty `<div id="root">`), `src/main.jsx` (puts the `App` component into that div), `src/App.jsx` (the starter page, which you'll replace with the feed), CSS files, and `vite.config.js`.
+  - Tested: the dev server started and served the page and all its files.
+- **Problem found: the `#` in `build#1` (2026-12-07)**
+  - Vite warned on every start: `The project root contains the "#" character ... which may not work`.
+  - The dev server worked, but `npm run build` (which makes the final files for hosting) failed with `Could not load src/assets/hero.png`. That error points at the image, but the image is fine. The real cause is the folder name.
+  - Why `#` causes trouble: Vite handles files internally as URLs, and in a URL `#` means "the rest is a bookmark within the page". So `.../build#1/frontend/src/...` gets cut off at `build`, and the file can't be found.
+  - The build will be needed for hosting (deployment), so this has to be fixed before then.
+  - **Decision (2026-12-07): rename the folder to `build1`.** The user chose `build1` (no `#`, no dash).
+    - Rejected: leaving it until deployment. The dev server works, but every Vite start warns, other tools may also trip on `#`, and more things depend on the path over time (the venv, VS Code settings, Claude's chat-history folder).
+    - Claude's attempt to rename it failed: "The process cannot access the file because it is being used by another process." VS Code had the folder open, and Windows won't rename a folder that a program has open. So the user renames it with VS Code closed.
+    - After the rename, the venv must be rebuilt, because a venv stores its own full path (see LESSONS, "`pip.exe` broken after moving the project folder"). `node_modules` doesn't need rebuilding; it doesn't store its path.
+    - Claude's chat history was copied ahead of time to the folder name the new path will use, so `/resume` works there.
+    - **Done (2026-12-07):** the user renamed the folder. The venv was rebuilt on Python 3.13.17 (pip took over 10 minutes this time, slow but not stuck), `/posts?page=5` still returns 7 posts, and `npm run build` succeeds with no `#` warning.
+- **Step 3 — how the Vite starter fits together (walkthrough, 2026-12-08)**
+  - Three files, in the order the browser uses them:
+    1. `index.html` is the only HTML page. Its body is just an empty `<div id="root"></div>` and a `<script>` tag that loads `src/main.jsx`.
+    2. `src/main.jsx` finds that div (`document.getElementById('root')`) and tells React to draw the `App` component inside it. You'll rarely touch this file.
+    3. `src/App.jsx` is the `App` component, which is everything you see. This is the file you'll replace with the feed.
+  - **New JavaScript syntax in `App.jsx`, with the Python equivalent:**
+    - `import { useState } from 'react'` is like `from react import useState`.
+    - `function App() { ... }` is like `def App():`. Curly braces replace indentation.
+    - `export default App` makes `App` importable by other files. Python does this automatically; JavaScript needs it said.
+    - `const` declares a variable that won't be reassigned. (`let` is for ones that will.)
+    - `const [count, setCount] = useState(0)` is **destructuring**, like Python's `a, b = some_tuple`. `useState(0)` gives back two things: the current value (`count`, starting at 0) and a function to change it (`setCount`).
+    - `() => count + 1` is an **arrow function**, a short nameless function, like Python's `lambda: count + 1`.
+  - **How JSX differs from HTML:**
+    - `className="hero"` instead of `class="hero"`, because `class` is a reserved word in JavaScript.
+    - `{count}` or `src={heroImg}` drops a JavaScript value in.
+    - `onClick={...}` is given a function to run when clicked, not a string.
+    - `<> ... </>` is a **fragment**: an invisible wrapper. A component must return one thing, so the fragment groups several elements without adding an extra box to the page.
+  - **Why the counter updates on its own:** clicking calls `setCount`, which changes the state. React then runs `App()` again and redraws whatever changed. You never update the page by hand. Changing a normal variable (`count = count + 1`) would do nothing on screen, which is the most common beginner bug.
+  - **HMR (hot module replacement):** when you save a file, Vite swaps in the new code without reloading the whole page. It's the frontend's version of `fastapi dev`'s auto-reload.
+- **How this links to your learning:** honestly, not much to CSC343. The database work is all behind the backend now. For Phase 3 Applied ML, it's a general skill: a simple React page is a common way to demo a model that sits behind a FastAPI endpoint. Mostly, this is new territory, which is why it was weighted 18% in the progress estimate.
+- **Steps:** see REFERENCE, "Frontend (React)".
+- **Question: "How do I connect the React frontend to the Python backend? How does that work?" (2026-12-07)**
+  - Misunderstanding to clear up first: they aren't connected in code. React never imports Python, and Python never imports React. They're two separate programs that **talk over HTTP** (the same request-and-response system the whole web uses), passing JSON back and forth.
+  - The key idea is **where each one runs**:
+    - Python runs on **your server** (for now, your laptop on port 8000). It's the only one that holds the database password.
+    - React's JavaScript is downloaded and runs **inside the visitor's browser**. It never sees the database.
+  - The whole trip, step by step:
+    1. You open `http://localhost:5173`. Vite sends the browser your React code.
+    2. The React code starts running in the browser. Its feed component says "I need page 1".
+    3. It calls `fetch("http://127.0.0.1:8000/posts?page=1")`. **`fetch`** is the browser's built-in function for sending a request from JavaScript. It's exactly what your browser did when you typed that URL by hand, just done by code.
+    4. FastAPI receives it, runs `get_posts(page=1)`, queries Supabase, and sends back JSON: `{"page": 1, "posts": [...], "has_more": true}`.
+    5. The browser hands that JSON to your React code, which turns it into JavaScript objects (`data.posts[0].title`).
+    6. React puts the posts into **state**, and redraws the page with 20 cards.
+    7. On scroll, it repeats with `page=2`, adding the new posts to the ones already in state.
+  - **JSON is the shared language.** A Python dict becomes JSON text in FastAPI, and JSON text becomes a JavaScript object in React. Neither side cares what language the other is written in. This is also why the response shape (step 3 of the backend) matters: the JSON field names are the contract between the two sides.
+  - **The one extra piece is CORS.** The page came from port 5173, and it's asking port 8000. The browser sends the request, but it won't let your JavaScript read the answer unless the backend's reply says "5173 is allowed". That permission is added in `main.py`, in the backend, because the server decides who may read its data.
+  - **Once the site is public**, nothing about this changes except the address. The `fetch` URL becomes the hosted backend's address instead of `127.0.0.1:8000`, and CORS allows the real website's address instead of `localhost:5173`. That's why the backend address will later live in one setting, not be typed in several places.
+- **Question: "So the backend holds the logic that stores data in a database, and the frontend always just queries the database? It's always a database in between?" (2026-12-07)**
+  - Half right. Three corrections:
+  - **1. The frontend never queries the database.** It only ever asks the **backend**, and the backend queries the database. The chain is always browser → backend → database, never browser → database. That's the whole point of having a backend: the database password stays on the server, and the server decides what anyone may see or change. If the frontend could query the database, anyone could open the browser's tools and run `DELETE FROM posts`.
+  - **2. In this project, the backend server doesn't store anything.** It only reads. The writing is done by the pipeline scripts (`fetch_*.py` → `insert_posts.py` → `reshuffle.py`), which run on a schedule. So there are two separate jobs that both use the database:
+    - Writing: the pipeline scripts, run by a cron job, never by a visitor.
+    - Reading: `main.py`, run every time a visitor scrolls.
+    - Many apps do have a backend that writes too. A "like" button, for example, would be a `POST /posts/5/like` endpoint that runs an `UPDATE`. That would be the first write endpoint here, if it's ever built.
+  - **3. A backend doesn't always have a database behind it.** A backend is just "code on a server that answers requests". Its answer can come from:
+    - a database (this project's `/posts`)
+    - another service's API (e.g. calling an LLM to generate a satire post)
+    - pure computation (e.g. an ML model: `POST /predict` sends in an image, runs the model, returns a label, with no database involved)
+  - **And the frontend has logic too.** It isn't only a display. It keeps track of which pages are loaded, notices you're near the bottom, chooses the right card for each `type`, and plays the video. The rule of thumb: the frontend handles **what the visitor sees and does**; the backend handles **anything secret, shared or trusted** (passwords, the database, the feed order everyone gets).
 
 ## 7. Project history
 [↑ Back to contents](#contents)
@@ -1194,6 +1303,28 @@ These were explored out of interest. None are part of the first version.
 - **Port:** a numbered door on a computer that one program listens on, e.g. 8000 for the dev server. It's the `:8000` in a URL.
 - **Projection (SQL):** choosing which columns a query returns, by naming them in `SELECT` instead of using `SELECT *`.
 - **Row factory (psycopg):** the function psycopg uses to build each row it returns. The default gives tuples; `dict_row` gives dicts keyed by column name.
+- **File watcher:** a program that notices when files change on disk and reacts, e.g. by restarting the server. WatchFiles is the one FastAPI's auto-reload uses.
+- **Relative vs absolute path:** `venv` is relative (it means "`venv` inside the current folder"). `C:\Users\khush\...\build#1\venv` is absolute (it means one exact place). Code comparing paths often treats the two as different even when they point to the same folder.
+- **React:** a JavaScript library for building web pages out of reusable components.
+- **Component (React):** a JavaScript function that returns a piece of the page, e.g. one post card.
+- **JSX:** HTML-like tags written inside JavaScript, with `{ }` to insert values.
+- **Props (React):** the inputs passed into a component, like a function's arguments.
+- **State (React):** data a component remembers; when it changes, React redraws that part of the page.
+- **Node.js:** a program that runs JavaScript outside the browser. React's tools need it.
+- **npm:** Node's package installer, the JavaScript equivalent of pip.
+- **Vite:** a tool that creates a React project and runs a dev server that reloads on save.
+- **`node_modules`:** the folder where npm installs a project's packages, the JavaScript equivalent of `venv`.
+- **`fetch` (JavaScript):** the browser's built-in function for sending an HTTP request from code and getting the response back.
+- **HTTP:** the request-and-response system the web runs on. A browser (or code) sends a request like `GET /posts?page=1`, and a server sends back a response.
+- **Build tool:** a program that turns the code you write (e.g. JSX) into files a browser can run, and usually runs a dev server too. Vite is one.
+- **Next.js:** a framework built on React that adds its own server, so it acts as both frontend and backend.
+- **Create React App (CRA):** the old official tool for starting React projects, no longer maintained; replaced by tools like Vite.
+- **LTS (long-term support):** a version of a tool that gets bug and security fixes for a long time. The safe default choice.
+- **`package-lock.json`:** the file npm writes recording the exact version of every installed package, so a reinstall gets the same ones. Commit it.
+- **Destructuring (JavaScript):** unpacking values into separate variables, e.g. `const [a, b] = list`. Like Python's `a, b = some_tuple`.
+- **Arrow function:** JavaScript's short function syntax, e.g. `(x) => x + 1`. Like Python's `lambda x: x + 1`.
+- **Fragment (React):** `<> ... </>`, an invisible wrapper that lets a component return several elements as one.
+- **HMR (hot module replacement):** Vite swapping in edited code on save without a full page reload.
 - **Pydantic:** the Python library FastAPI uses to check data against type annotations and shape the JSON it returns.
 - **Uvicorn:** the server program that listens for web requests and passes them to FastAPI.
 - **HTTP 422:** the error code FastAPI returns when a request has the wrong shape, e.g. `?page=abc` for an `int`.
