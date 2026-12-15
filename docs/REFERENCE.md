@@ -7,24 +7,19 @@
   - every current decision
   - short explanations of how each part works, such as how the insert script handles a bad post
 - Each section ends with a link to the matching section of [NOTES.md](NOTES.md), which explains the reasoning, the options we rejected, and examples.
-- Mistakes and what they taught us are in [LESSONS.md](LESSONS.md).
-- Technical terms are explained the first time they appear. There's also a glossary at the end of NOTES.md.
+- General programming ideas (Python tooling, the web, JavaScript, React), and mistakes with what they taught us, are in [LEARNING.md](LEARNING.md).
+- Technical terms are explained the first time they appear. There's also a glossary at the end of [LEARNING.md](LEARNING.md#glossary).
 
 ## Status
 [↑ Back to contents](#contents)
 
 - ✅ RSS articles and YouTube videos can be fetched and cleaned into JSON files.
-- ✅ The database is designed (decisions A1–A6 in §6).
-- ✅ The Supabase database is set up and Python can connect to it (Phase B).
-- ✅ The `posts` table has been created in Supabase from `schema.sql` (Phase C).
-- 📊 Overall, the first version is about **30% done** (estimated 2026-11-27). The next milestone is a working feed on your own computer, at about 55–60% (see NOTES §9).
-- ✅ Phase D: `insert_posts.py` inserted all 87 posts (57 RSS and 30 YouTube) with none rejected. A second run inserted 0, which confirms the script is safe to rerun (2026-11-27).
-- ✅ Phase E: Supabase holds 87 rows (57 RSS and 30 YouTube), and `published_at` is stored as `timestamp with time zone` (2026-11-27). The database phase is complete.
-- ✅ Reshuffle: `reshuffle.py` reads the posts, builds a valid order and writes every post's `feed_position` in one transaction (2026-12-05). Unit-testing the user's own version is deferred.
-- 📊 With the reshuffle done, the first version is about **34% done** (2026-12-05).
-- ✅ Backend: `GET /posts?page=N` in `main.py` returns 20 posts per page from Supabase, in feed order. The user ran it and confirmed it works (2026-12-07).
-- 📊 With the backend done, the first version is about **42% done** (2026-12-07). The backend was weighted at 8% (NOTES §9).
-- ➡️ **Now: the frontend, a basic React page.** It's the last step before the first milestone, a working feed on your own computer.
+- ✅ Database: designed (A1–A6), set up on Supabase, and holding 87 posts (57 RSS, 30 YouTube). Rerunning the insert adds nothing (Phases B–E, done 2026-11-27).
+- ✅ Feed ordering: `reshuffle.py` writes every post's `feed_position` in one transaction (2026-12-05). Unit-testing the user's own version is deferred.
+- ✅ Backend: `GET /posts?page=N` in `main.py` returns 20 posts per page in feed order, with CORS allowing the React site (2026-12-07, CORS 2026-12-10).
+- 🔧 Frontend: `App.jsx` loads page 1 once and adds each next page on Load more (2026-12-13). Still to do: hide the button at the end, disable it while loading, then `PostCard` and styling.
+- 📊 The first version is about **42% done** (estimated 2026-12-07, when the backend was finished).
+- ➡️ **Now: finishing the Load more button in `App.jsx`.** Then Claude writes `PostCard` and the styling, which completes the first milestone: a working feed on your own computer.
 
 ## Contents
 - [How to use this file](#how-to-use-this-file)
@@ -48,21 +43,25 @@
   - [Phase D: insert script (done 2026-11-27)](#phase-d-insert-script-done-2026-11-27)
     - [How the insert script works](#how-the-insert-script-works)
   - [Phase E: check it worked (done 2026-11-27, all checks passed)](#phase-e-check-it-worked-done-2026-11-27-all-checks-passed)
-  - [Reshuffle script (`reshuffle.py`, in progress)](#reshuffle-script-reshufflepy-in-progress)
+- [7. Feed ordering (reshuffle)](#7-feed-ordering-reshuffle)
+  - [`reshuffle.py` (done 2026-12-05)](#reshufflepy-done-2026-12-05)
     - [The feed ordering rule (decided 2026-10-07)](#the-feed-ordering-rule-decided-2026-10-07)
     - [The algorithm (decided 2026-11-28)](#the-algorithm-decided-2026-11-28)
     - [How the script works](#how-the-script-works)
-  - [Backend (`main.py`, planned 2026-12-07)](#backend-mainpy-planned-2026-12-07)
+- [8. Backend](#8-backend)
+  - [`main.py` (done 2026-12-07)](#mainpy-done-2026-12-07)
     - [What FastAPI is](#what-fastapi-is)
     - [The plan (all steps done)](#the-plan-all-steps-done)
     - [How the endpoint works](#how-the-endpoint-works)
-  - [Frontend (React, planned 2026-12-07)](#frontend-react-planned-2026-12-07)
+- [9. Frontend](#9-frontend)
+  - [Setup and plan (in progress)](#setup-and-plan-in-progress)
     - [What React is](#what-react-is)
-    - [The plan (steps 1–2 done)](#the-plan-steps-12-done)
+    - [The plan](#the-plan)
+    - [How it's being built](#how-its-being-built)
   - [`App.jsx` — the data-loading logic (in progress, started 2026-12-09)](#appjsx--the-data-loading-logic-in-progress-started-2026-12-09)
     - [The design](#the-design)
     - [How the script works](#how-the-script-works-1)
-- [7. TODO](#7-todo)
+- [10. TODO](#10-todo)
 
 ---
 
@@ -145,7 +144,7 @@
 ### YouTube
 [↑ Back to contents](#contents)
 - `fetch_youtube.py` searches for "AI generated dog memes" and gets 30 videos per run.
-- We get 30 videos because the feed-mixing rule needs videos to be at least 20% of all posts (see §6).
+- We get 30 videos because the feed-mixing rule needs videos to be at least 20% of all posts (see §7).
 - One run uses about 101 of the 10,000 free **quota units** YouTube allows per day. Quota units are YouTube's way of limiting how much each program can use the API.
 - YouTube results still need a content safety filter.
 
@@ -165,7 +164,7 @@
 - **Step 2, normalize:** convert every post into the same simple format and save it to a `normalized_*.json` file.
 - Normalizing is needed because each website formats its feed differently.
 - **Step 3, insert:** copy the normalized posts into the database. This is Phase D, done with `insert_posts.py`.
-- **Step 4, reshuffle:** decide the order posts appear in the feed. It's in progress; see "Reshuffle script" in §6.
+- **Step 4, reshuffle:** decide the order posts appear in the feed (done; see §7).
 - All `*_output.json` files are excluded from Git, because the scripts can recreate them at any time.
 
 *Full context → [NOTES §5](NOTES.md#5-pipeline)*
@@ -264,7 +263,12 @@
 - To look at the table, use Supabase's **Table Editor** for a grid view, or the **SQL Editor** for queries like `SELECT * FROM posts ORDER BY id LIMIT 5;`.
 - Always add `ORDER BY` when you want "the first few rows", because a SQL table has no built-in order.
 
-### Reshuffle script (`reshuffle.py`, in progress)
+*Full context → [NOTES §6](NOTES.md#6-database)*
+
+## 7. Feed ordering (reshuffle)
+[↑ Back to contents](#contents)
+
+### `reshuffle.py` (done 2026-12-05)
 [↑ Back to contents](#contents)
 - The **reshuffle** is the script that fills in every post's `feed_position`, which is its place in the feed.
 
@@ -315,9 +319,12 @@
 - **Write:** the new positions are written with `UPDATE` in one transaction, so the feed is never half old order and half new.
 - That transaction has no savepoints. If one update fails, all of them are undone, which is the opposite of the insert script.
 
-*Full context → [NOTES §6](NOTES.md#6-database)*
+*Full context → [NOTES §7](NOTES.md#7-feed-ordering-reshuffle)*
 
-### Backend (`main.py`, planned 2026-12-07)
+## 8. Backend
+[↑ Back to contents](#contents)
+
+### `main.py` (done 2026-12-07)
 [↑ Back to contents](#contents)
 
 #### What FastAPI is
@@ -335,9 +342,9 @@
 - Step 1 (done 2026-12-07): `fastapi[standard]==0.165.2` is installed in the venv and listed in `requirements.txt`. It brought Uvicorn 0.55.0 with it.
 - Step 2 (done 2026-12-07): `main.py` has one hello-world endpoint at `/`. Open `http://127.0.0.1:8000/docs` once the server is running.
 - `requirements.txt` is a list of packages kept by hand. `pip install` doesn't update it; add each new package yourself.
-- **Start the server with** `fastapi dev main.py`, run from `build#1` with the venv active (confirmed working 2026-12-07, after the move out of OneDrive).
+- **Start the server with** `fastapi dev main.py`, run from `build1` with the venv active (confirmed working 2026-12-07, after the move out of OneDrive).
 - `--reload` restarts the server whenever a project file is saved.
-- Inside OneDrive it restarted in a loop, because OneDrive kept touching files in `venv`. Keep the project out of OneDrive (LESSONS: "Venv inside OneDrive").
+- Inside OneDrive it restarted in a loop, because OneDrive kept touching files in `venv`. Keep the project out of OneDrive (LEARNING: "Venv inside OneDrive").
 - Steps 1–2 counted as setup, so Claude did them at the user's request.
 - Steps 3–6: the user then asked Claude to write the `/posts` endpoint too (2026-12-07).
 - Step 3 (decided 2026-12-07): the response is a wrapper, `{"page": 2, "posts": [...], "has_more": true}`, not a bare list.
@@ -359,9 +366,12 @@
 - **CORS** (the browser rule that blocks a website from reading a backend on a different address unless the backend allows it) was added on 2026-12-10, when React first called the backend.
 - `main.py` uses FastAPI's `CORSMiddleware`, allowing only `http://localhost:5173` and only GET requests. The allowed addresses live in one list, `ALLOWED_ORIGINS`; the real site's address gets added there when it's deployed.
 
-*Full context → [NOTES: Backend](NOTES.md#backend--what-fastapi-is-and-the-plan-2026-12-07)*
+*Full context → [NOTES §8](NOTES.md#8-backend)*
 
-### Frontend (React, planned 2026-12-07)
+## 9. Frontend
+[↑ Back to contents](#contents)
+
+### Setup and plan (in progress)
 [↑ Back to contents](#contents)
 
 #### What React is
@@ -373,34 +383,31 @@
 - **npm** is Node's package installer, the JavaScript version of pip. `package.json` plays the role of `requirements.txt`, and the `node_modules` folder plays the role of `venv`.
 - **Vite** is the tool that creates the React project and runs a dev server with auto-reload, like `fastapi dev` does for the backend.
 - While building, two servers run at once: the backend on port 8000 and the React site on port 5173. The browser loads the site from 5173, and the site asks 8000 for posts.
+- How React works, explained from vanilla JavaScript: LEARNING §5.
 
-#### The plan (steps 1–2 done)
+#### The plan
 [↑ Back to contents](#contents)
-- Step 1 (done 2026-12-07): Node.js 26.14.0 LTS (long-term-support) was installed with `winget`. It brought npm 11.21.3.
+- **Decided (2026-12-07):** Vite is the build tool; plain JavaScript, not TypeScript; the React project lives in its own `frontend/` folder.
+- Step 1 (done 2026-12-07): Node.js 26.14.0 LTS (long-term support) was installed with `winget`. It brought npm 11.21.3.
 - Step 2 (done 2026-12-07): `npm create vite@latest frontend -- --template react` created `frontend/`, and `npm install` added React 19 and Vite 8.
 - Start the React dev server with `npm run dev`, run from inside `frontend/`. It serves the site at `http://localhost:5173`.
 - `frontend/node_modules` is listed in the `.gitignore` Vite created, so it's never committed.
-- ✅ **Fixed:** the `#` in `build#1` broke Vite's production build (`npm run build` fails with "Could not load src/assets/hero.png"). The dev server works. **Decided (2026-12-07): rename `build#1` to `build1`.** The user renamed it with VS Code closed, the venv was rebuilt, and `npm run build` now succeeds.
-- Step 3: learn just enough JavaScript and React: components, JSX, props, state (`useState`) and effects (`useEffect`).
-- Step 4: fetch page 1 from `/posts`. The browser blocked it with a **CORS** error until `main.py` allowed the React site's address (fixed 2026-12-10).
+- **Decided (2026-12-07):** the project folder was renamed from `build#1` to `build1`, because the `#` broke `npm run build`.
+- Step 3 (done): just enough JavaScript and React to start (see LEARNING).
+- Step 4 (done 2026-12-10): fetch page 1 from `/posts`. The browser blocked it until `main.py` allowed the React site's address (CORS, §8).
 - Step 5: show the posts, with one card design per `type`: a text card, and a video card with the YouTube player. Every card shows a satire label and a link to the source.
-- Step 6: load more posts as the visitor scrolls. The goal is **infinite scroll**: each new chunk of 20 is added to the bottom of one continuous list.
+- Step 6: load more posts as the visitor scrolls. The goal is **infinite scroll**: each new chunk of 20 is added to the bottom of one continuous list. Loading stops when `has_more` is false.
 - **Decided (2026-12-09):** build a temporary "Load more" button first, then replace it with scroll detection. Both run the same "fetch the next chunk and add it" code; only the trigger differs.
-- Loading stops when `has_more` is false.
-- **Decided (2026-12-09):** the user writes all the React code, with Claude guiding and reviewing.
-- **Changed (2026-12-09): the user hand-writes only the data-loading logic.** That means the fetch, `useEffect`, state and the Load more button, in `App.jsx`.
-- Once that part is done, Claude writes the rest: the `PostCard` component and the styling. The user reviews it.
-- Infinite scroll: the user writes it only if the data-loading part went well. Otherwise Claude writes it.
-- **Decided (2026-12-09):** Claude's own version is kept in `frontend/src/ai_gen_app.jsx` as a reference. The user writes `App.jsx` without looking at it. Nothing imports it, so it doesn't run.
-- **Decided (2026-12-09), how hints work:** first, hints for the setup code, with the reason for each line. Then, for the logic, Claude draws a **tree of paths** (the main ways the code could be written), not step-by-step hints.
-- The user tries the paths, runs each one, and Claude explains why a wrong one behaves the way it does.
-- Paths in the tree are chosen for what they teach. Dead ends that only waste time are left out.
 - Step 7: basic styling, a single centred column like Instagram. This completes the first milestone.
-- **Decided (2026-12-07):** plain JavaScript, not TypeScript.
-- **Decided (2026-12-07):** the React project lives in its own `frontend/` folder inside `build#1`.
-- **Decided (2026-12-07):** Vite is the build tool.
 
-*Full context → [NOTES: Frontend](NOTES.md#frontend--what-react-is-and-the-plan-2026-12-07)*
+#### How it's being built
+[↑ Back to contents](#contents)
+- **Decided (2026-12-09): the user hand-writes only the data-loading logic** in `App.jsx`: the fetch, `useEffect`, state and the Load more button.
+- Once that works, Claude writes `PostCard` and the styling, and the user reviews them. Infinite scroll is the user's if the first part went well, otherwise Claude's.
+- Claude's own version is kept in `frontend/src/ai_gen_app.jsx` as a reference. The user doesn't look at it. Nothing imports it, so it doesn't run.
+- **Decided (2026-12-09), how hints work:** first, hints for the setup code, with the reason for each line. Then, for the logic, a **tree of paths** (the main ways the code could be written), not step-by-step hints.
+- The user tries the paths, runs each one, and Claude explains why a wrong one behaves the way it does. Paths are chosen for what they teach; dead ends that only waste time are left out.
+- **Decided (2026-12-15):** a new idea gets a short, proper introduction before a tree branch depends on it.
 
 ### `App.jsx` — the data-loading logic (in progress, started 2026-12-09)
 [↑ Back to contents](#contents)
@@ -408,7 +415,7 @@
 
 #### The design
 [↑ Back to contents](#contents)
-- Hints come in two stages: foundation hints for the setup, then a tree of paths for the logic (see the Frontend plan above).
+- Hints come in two stages: foundation hints for the setup, then a tree of paths for the logic (see "How it's being built" above).
 - **The three pieces of state:** `posts` (every post loaded so far), `page` (which page to fetch next) and `hasMore` (whether the backend has more).
 - **Starting values:** `posts` starts as an empty list `[]`, `page` as `1` and `hasMore` as `true`.
 - `posts` starts as `[]`, not `null`, because the code loops over it and adds to it, and both crash on `null`.
@@ -418,11 +425,13 @@
 - Stage 1, the foundation (done 2026-12-10): imports, the `App` function, the three `useState` lines, and the page skeleton (a heading, a line showing the state values, and a button that does nothing yet).
 - Stage 2, tree 1 (done 2026-12-12): get page 1's posts into `posts`. The branches were where the fetch lives (in the component body, in `onClick`, or in `useEffect` with different second arguments).
 - Result of tree 1: the fetch lives in `useEffect` with a second argument, so it runs once instead of looping.
-- Tree 2 (started 2026-12-12; Load more working 2026-12-13): the Load more button. The branches are what `onClick` does, how the URL gets the page number, whether new posts replace or add to the list, and how the button disappears at the end.
+- Tree 2 (started 2026-12-12): the Load more button. The branches are what `onClick` does, how the URL gets the page number, whether new posts replace or add to the list, how the button disappears, how StrictMode's duplicate is ignored, and how overlapping requests are prevented.
+- Result so far (2026-12-15): the button calls `setPage(page + 1)`; the effect watches `[page]` and builds the URL with a `postsUrl(page)` helper; new posts are added with `setPosts(old => old.concat(data.posts))`; a cleanup function makes an out-of-date run ignore its answer.
+- Still to do: hide the button when `hasMore` is false, and disable it while a page is loading.
 
-*Full context → [NOTES: App.jsx](NOTES.md#appjsx--foundation-hints-2026-12-09)*
+*Full context → [NOTES §9](NOTES.md#9-frontend)*
 
-## 7. TODO
+## 10. TODO
 [↑ Back to contents](#contents)
 
 **Now**
@@ -436,6 +445,9 @@
 - [x] Backend steps 1–2: FastAPI installed, hello-world `main.py` runs (2026-12-07)
 - [x] The backend: FastAPI `GET /posts?page=N` (2026-12-07)
 - [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer) ← you are here
+  - [x] Load page 1 once, and add the next page on each Load more click (2026-12-13)
+  - [ ] Hide the button at the end, and disable it while loading
+  - [ ] `PostCard` and styling (Claude)
 - [x] Add CORS to `main.py` when the React site first calls the backend (2026-12-10)
 
 **Next**
@@ -450,7 +462,6 @@
 - [x] Renamed `build#1` to `build1`, rebuilt the venv on Python 3.13.17, and `npm run build` now succeeds (2026-12-07)
 - [x] Pointed VS Code at `build1env` (2026-12-08)
 - [x] Moved the project out of OneDrive to `C:\Users\khush\Documents\Building - documents folder\build#1`, and rebuilt the venv there from `requirements.txt` (2026-12-07). The venv was then rebuilt again on **Python 3.13.17** at the user's request, and has FastAPI 0.165.2.
-- [ ] Point VS Code at the venv ("Python: Select Interpreter"). It currently defaults to system Python, which doesn't have FastAPI.
 - [x] Plain `fastapi dev main.py` works now that the project is outside OneDrive, so the `--reload-exclude` workaround is retired (2026-12-07)
 - [x] Fixed (checked 2026-12-05): the venv now runs on `C:\Users\khush\...\Python313` (3.13.17) and has psycopg 3.3.9. The original problem: recreate the venv. It was built from Python 3.13 under a Windows user folder (`C:\Users\USER`) that no longer exists, so VS Code falls back to the global Python 3.15, which lacks `psycopg_binary` (2026-11-29, NOTES §6 reshuffle questions)
 
