@@ -4,6 +4,7 @@ import psycopg
 from psycopg.rows import dict_row
 from dotenv import load_dotenv
 from fastapi import FastAPI, Query
+from fastapi.middleware.cors import CORSMiddleware
 
 # Load DATABASE_URL from .env, the same way the other scripts do
 load_dotenv()
@@ -12,7 +13,19 @@ DATABASE_URL = os.getenv("DATABASE_URL")
 # How many posts one page of the feed holds
 PAGE_SIZE = 20
 
+# Websites allowed to read this backend's answers from a browser.
+# localhost:5173 is the React dev server. Add the real site's address when it's deployed.
+ALLOWED_ORIGINS = ["http://localhost:5173"]
+
 app = FastAPI()
+
+# CORS: adds the "Access-Control-Allow-Origin" header to every response,
+# which tells the browser the React site is allowed to read it
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET"],
+)
 
 
 @app.get("/")

@@ -59,6 +59,9 @@
   - [Frontend (React, planned 2026-12-07)](#frontend-react-planned-2026-12-07)
     - [What React is](#what-react-is)
     - [The plan (steps 1–2 done)](#the-plan-steps-12-done)
+  - [`App.jsx` — the data-loading logic (in progress, started 2026-12-09)](#appjsx--the-data-loading-logic-in-progress-started-2026-12-09)
+    - [The design](#the-design)
+    - [How the script works](#how-the-script-works-1)
 - [7. TODO](#7-todo)
 
 ---
@@ -353,7 +356,8 @@
 - It opens one new database connection per request. That's simple and fast enough for one person on a laptop.
 - `dict_row` makes each row come back as a dict (`{"id": 5, "title": ...}`), which FastAPI turns straight into JSON.
 - It asks for 21 rows instead of 20. If the 21st comes back, there's another page, so `has_more` is true. The 21st is then dropped.
-- **CORS** (the browser rule that blocks a website from calling a backend on a different address unless the backend allows it) is added in the frontend step, not now.
+- **CORS** (the browser rule that blocks a website from reading a backend on a different address unless the backend allows it) was added on 2026-12-10, when React first called the backend.
+- `main.py` uses FastAPI's `CORSMiddleware`, allowing only `http://localhost:5173` and only GET requests. The allowed addresses live in one list, `ALLOWED_ORIGINS`; the real site's address gets added there when it's deployed.
 
 *Full context → [NOTES: Backend](NOTES.md#backend--what-fastapi-is-and-the-plan-2026-12-07)*
 
@@ -378,15 +382,45 @@
 - `frontend/node_modules` is listed in the `.gitignore` Vite created, so it's never committed.
 - ✅ **Fixed:** the `#` in `build#1` broke Vite's production build (`npm run build` fails with "Could not load src/assets/hero.png"). The dev server works. **Decided (2026-12-07): rename `build#1` to `build1`.** The user renamed it with VS Code closed, the venv was rebuilt, and `npm run build` now succeeds.
 - Step 3: learn just enough JavaScript and React: components, JSX, props, state (`useState`) and effects (`useEffect`).
-- Step 4: fetch page 1 from `/posts`. The browser will block this with a **CORS** error until `main.py` allows the React site's address.
+- Step 4: fetch page 1 from `/posts`. The browser blocked it with a **CORS** error until `main.py` allowed the React site's address (fixed 2026-12-10).
 - Step 5: show the posts, with one card design per `type`: a text card, and a video card with the YouTube player. Every card shows a satire label and a link to the source.
-- Step 6: load more pages. First with a "Load more" button, then automatically when you scroll near the bottom. Stop when `has_more` is false.
+- Step 6: load more posts as the visitor scrolls. The goal is **infinite scroll**: each new chunk of 20 is added to the bottom of one continuous list.
+- **Decided (2026-12-09):** build a temporary "Load more" button first, then replace it with scroll detection. Both run the same "fetch the next chunk and add it" code; only the trigger differs.
+- Loading stops when `has_more` is false.
+- **Decided (2026-12-09):** the user writes all the React code, with Claude guiding and reviewing.
+- **Changed (2026-12-09): the user hand-writes only the data-loading logic.** That means the fetch, `useEffect`, state and the Load more button, in `App.jsx`.
+- Once that part is done, Claude writes the rest: the `PostCard` component and the styling. The user reviews it.
+- Infinite scroll: the user writes it only if the data-loading part went well. Otherwise Claude writes it.
+- **Decided (2026-12-09):** Claude's own version is kept in `frontend/src/ai_gen_app.jsx` as a reference. The user writes `App.jsx` without looking at it. Nothing imports it, so it doesn't run.
+- **Decided (2026-12-09), how hints work:** first, hints for the setup code, with the reason for each line. Then, for the logic, Claude draws a **tree of paths** (the main ways the code could be written), not step-by-step hints.
+- The user tries the paths, runs each one, and Claude explains why a wrong one behaves the way it does.
+- Paths in the tree are chosen for what they teach. Dead ends that only waste time are left out.
 - Step 7: basic styling, a single centred column like Instagram. This completes the first milestone.
 - **Decided (2026-12-07):** plain JavaScript, not TypeScript.
 - **Decided (2026-12-07):** the React project lives in its own `frontend/` folder inside `build#1`.
 - **Decided (2026-12-07):** Vite is the build tool.
 
 *Full context → [NOTES: Frontend](NOTES.md#frontend--what-react-is-and-the-plan-2026-12-07)*
+
+### `App.jsx` — the data-loading logic (in progress, started 2026-12-09)
+[↑ Back to contents](#contents)
+- The user hand-writes this part in `frontend/src/App.jsx`. Claude gives hints but doesn't write the code.
+
+#### The design
+[↑ Back to contents](#contents)
+- Hints come in two stages: foundation hints for the setup, then a tree of paths for the logic (see the Frontend plan above).
+- **The three pieces of state:** `posts` (every post loaded so far), `page` (which page to fetch next) and `hasMore` (whether the backend has more).
+- **Starting values:** `posts` starts as an empty list `[]`, `page` as `1` and `hasMore` as `true`.
+- `posts` starts as `[]`, not `null`, because the code loops over it and adds to it, and both crash on `null`.
+
+#### How the script works
+[↑ Back to contents](#contents)
+- Stage 1, the foundation (done 2026-12-10): imports, the `App` function, the three `useState` lines, and the page skeleton (a heading, a line showing the state values, and a button that does nothing yet).
+- Stage 2, tree 1 (done 2026-12-12): get page 1's posts into `posts`. The branches were where the fetch lives (in the component body, in `onClick`, or in `useEffect` with different second arguments).
+- Result of tree 1: the fetch lives in `useEffect` with a second argument, so it runs once instead of looping.
+- Tree 2 (started 2026-12-12; Load more working 2026-12-13): the Load more button. The branches are what `onClick` does, how the URL gets the page number, whether new posts replace or add to the list, and how the button disappears at the end.
+
+*Full context → [NOTES: App.jsx](NOTES.md#appjsx--foundation-hints-2026-12-09)*
 
 ## 7. TODO
 [↑ Back to contents](#contents)
@@ -402,7 +436,7 @@
 - [x] Backend steps 1–2: FastAPI installed, hello-world `main.py` runs (2026-12-07)
 - [x] The backend: FastAPI `GET /posts?page=N` (2026-12-07)
 - [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer) ← you are here
-- [ ] Add CORS to `main.py` when the React site first calls the backend
+- [x] Add CORS to `main.py` when the React site first calls the backend (2026-12-10)
 
 **Next**
 - [ ] Choose an LLM service (needed for AI text and for the topic filter)
@@ -410,6 +444,7 @@
 - [ ] The topic filter
 - [ ] The content safety filter for YouTube and RSS (needed before going public)
 - [ ] Later: point the unit tests (now `ai_gen_reshuffle_algorithm_tests.py`) at the user's own function (deferred 2026-12-05)
+- [ ] Later: find out why each `/posts` request takes 3–6 seconds (seen 2026-12-12). A likely cause is opening a new database connection on every request. Not urgent while building; matters before going public.
 
 **Housekeeping**
 - [x] Renamed `build#1` to `build1`, rebuilt the venv on Python 3.13.17, and `npm run build` now succeeds (2026-12-07)
