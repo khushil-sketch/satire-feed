@@ -2,7 +2,7 @@
 
 **A scrollable feed of satire, like Instagram but every post is a joke.**
 
-Satire Feed pulls satire articles from sites like The Onion, ClickHole and The Hard Times, mixes them with funny YouTube videos, and shows them in one infinitely scrolling feed. Every post is labelled as satire, so nobody mistakes it for real news.
+Satire Feed pulls satire articles from sites like The Onion, mixes them with funny YouTube videos, and shows them in one infinitely scrolling feed. Every post is labelled as satire, so nobody mistakes it for real news.
 
 > 🚧 **Status: work in progress.** The first milestone is done: the feed works end to end on a local machine. It isn't deployed yet.
 
