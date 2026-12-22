@@ -17,9 +17,9 @@
 - ✅ Database: designed (A1–A6), set up on Supabase, and holding 87 posts (57 RSS, 30 YouTube). Rerunning the insert adds nothing (Phases B–E, done 2026-11-27).
 - ✅ Feed ordering: `reshuffle.py` writes every post's `feed_position` in one transaction (2026-12-05). Unit-testing the user's own version is deferred.
 - ✅ Backend: `GET /posts?page=N` in `main.py` returns 20 posts per page in feed order, with CORS allowing the React site (2026-12-07, CORS 2026-12-10).
-- 🔧 Frontend: `App.jsx` loads page 1 once and adds each next page on Load more (2026-12-13). Still to do: hide the button at the end, disable it while loading, then `PostCard` and styling.
-- 📊 The first version is about **42% done** (estimated 2026-12-07, when the backend was finished).
-- ➡️ **Now: finishing the Load more button in `App.jsx`.** Then Claude writes `PostCard` and the styling, which completes the first milestone: a working feed on your own computer.
+- ✅ Frontend: `App.jsx` shows a styled, infinitely scrolling feed of text and video cards, loading 20 posts at a time from the backend (2026-12-16). **This completes the first milestone: a working feed on your own computer.**
+- 📊 The first version is about **60% done** (estimated 2026-12-16, at the first milestone; the old breakdown put the milestone at 55–60%).
+- ➡️ **Next: the user tests the feed in the browser and commits it.** After that, the "Next" list in the TODO: choosing an LLM service, the filters, then deployment.
 
 ## Contents
 - [How to use this file](#how-to-use-this-file)
@@ -61,6 +61,9 @@
   - [`App.jsx` — the data-loading logic (in progress, started 2026-12-09)](#appjsx--the-data-loading-logic-in-progress-started-2026-12-09)
     - [The design](#the-design)
     - [How the script works](#how-the-script-works-1)
+  - [`PostCard`, styling and infinite scroll (done 2026-12-16)](#postcard-styling-and-infinite-scroll-done-2026-12-16)
+    - [The design](#the-design-1)
+    - [How the script works](#how-the-script-works-2)
 - [10. TODO](#10-todo)
 
 ---
@@ -408,6 +411,7 @@
 - **Decided (2026-12-09), how hints work:** first, hints for the setup code, with the reason for each line. Then, for the logic, a **tree of paths** (the main ways the code could be written), not step-by-step hints.
 - The user tries the paths, runs each one, and Claude explains why a wrong one behaves the way it does. Paths are chosen for what they teach; dead ends that only waste time are left out.
 - **Decided (2026-12-15):** a new idea gets a short, proper introduction before a tree branch depends on it.
+- **Decided (2026-12-15):** for the rest of the build, Claude flags rabbit holes in one line (what's worth knowing, what's safe to skip) and lets the user choose. The rule is in `CLAUDE.md`.
 
 ### `App.jsx` — the data-loading logic (in progress, started 2026-12-09)
 [↑ Back to contents](#contents)
@@ -427,7 +431,31 @@
 - Result of tree 1: the fetch lives in `useEffect` with a second argument, so it runs once instead of looping.
 - Tree 2 (started 2026-12-12): the Load more button. The branches are what `onClick` does, how the URL gets the page number, whether new posts replace or add to the list, how the button disappears, how StrictMode's duplicate is ignored, and how overlapping requests are prevented.
 - Result so far (2026-12-15): the button calls `setPage(page + 1)`; the effect watches `[page]` and builds the URL with a `postsUrl(page)` helper; new posts are added with `setPosts(old => old.concat(data.posts))`; a cleanup function makes an out-of-date run ignore its answer.
-- Still to do: hide the button when `hasMore` is false, and disable it while a page is loading.
+- Done (2026-12-15): the button is drawn only while `hasMore` is true, and is disabled (showing "loading") while a page loads, using a `loading` state switched on at the start of the effect and off inside the ignore check.
+- Tree 2 is finished. The rest was written by Claude (see the next section).
+
+### `PostCard`, styling and infinite scroll (done 2026-12-16)
+[↑ Back to contents](#contents)
+- Written by Claude at the user's request, after the user finished the Load more logic.
+
+#### The design
+[↑ Back to contents](#contents)
+- **Decided (2026-12-16): infinite scroll replaces the Load more button.** An invisible **sentinel** element sits below the last card. When it comes within 600 px of the screen, the next page is requested.
+- The sentinel is only drawn while there's more to load, nothing is loading, and there's no error. That is what stops double requests and requests past the end.
+- `loading` now starts as `true` (page 1 loads from the first draw) and is switched on by the scroll trigger for later pages, not inside the fetch effect.
+- Every card shows a **Satire** label, the source's name and the date. Text cards show the title and the first 4 lines of the article; video cards show the YouTube player and the title.
+- **Decided (2026-12-16): RSS bodies are turned from HTML into plain text in the browser.** The feeds send HTML (`<p>`, `<img>`, `&#x2019;`). Showing it as HTML would let a feed run code on our page, so it's never inserted as HTML.
+- Errors are shown as a message. A failed page is not retried automatically.
+- The styling is one centred column, 470 px wide, with light and dark modes.
+
+#### How the script works
+[↑ Back to contents](#contents)
+- `SOURCE_NAMES` maps RSS source codes to readable names (`hard_times` → "The Hard Times"). YouTube posts show their channel name.
+- `htmlToText` parses the body with the browser's `DOMParser` and keeps only its `textContent`.
+- The fetch chain checks `response.ok`, so a backend error (e.g. 500) goes to `.catch` instead of failing on broken JSON.
+- A second `useEffect` creates an `IntersectionObserver` for the sentinel (found through `useRef`) and disconnects it in its cleanup. It re-runs whenever `hasMore`, `loading` or `error` changes.
+- Video iframes use `loading="lazy"`, so off-screen players aren't loaded until they're scrolled near.
+- The unused Vite starter files (`App.css` and `src/assets/`) were deleted, and the page title is now "Satire Feed".
 
 *Full context → [NOTES §9](NOTES.md#9-frontend)*
 
@@ -444,10 +472,11 @@
 - [x] Commit the stage 6 work and the test file (`b54f634`)
 - [x] Backend steps 1–2: FastAPI installed, hello-world `main.py` runs (2026-12-07)
 - [x] The backend: FastAPI `GET /posts?page=N` (2026-12-07)
-- [ ] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer) ← you are here
+- [x] The frontend: a basic React page showing RSS and YouTube posts (first milestone: a working feed on your own computer, 2026-12-16)
   - [x] Load page 1 once, and add the next page on each Load more click (2026-12-13)
-  - [ ] Hide the button at the end, and disable it while loading
-  - [ ] `PostCard` and styling (Claude)
+  - [x] Hide the button at the end, and disable it while loading (2026-12-15)
+  - [x] Error handling with `.catch` (2026-12-16)
+  - [x] `PostCard`, styling and infinite scroll (Claude, 2026-12-16)
 - [x] Add CORS to `main.py` when the React site first calls the backend (2026-12-10)
 
 **Next**
@@ -456,6 +485,7 @@
 - [ ] The topic filter
 - [ ] The content safety filter for YouTube and RSS (needed before going public)
 - [ ] Later: point the unit tests (now `ai_gen_reshuffle_algorithm_tests.py`) at the user's own function (deferred 2026-12-05)
+- [ ] Later: clean RSS bodies into plain text in the pipeline (`fetch_rss.py`'s normalize step) instead of in the browser, and keep each article's first image for image cards. The browser fix works, but every visitor's browser redoes the work (noted 2026-12-16).
 - [ ] Later: find out why each `/posts` request takes 3–6 seconds (seen 2026-12-12). A likely cause is opening a new database connection on every request. Not urgent while building; matters before going public.
 
 **Housekeeping**

@@ -55,5 +55,20 @@ Skip: one-off slips the error message already explained (typos, unsaved files, c
 
 When something qualifies: **tell the user in one line** ("this is worth a LEARNING lessons entry: <title>") and **wait for yes/no**. Only on yes, add it to the lessons part of `docs/LEARNING.md` (§7–11) in its entry format, under the right area, and add it to that part's Index table. Mark ★ for the sneaky or costly ones. Add any new concept to the glossary at the end of `docs/LEARNING.md`, and explain it in the concepts part of `docs/LEARNING.md` if it's a general programming idea.
 
+## Rabbit-hole alerts (agreed 2026-12-15 — always follow this)
+
+The user wants to learn foundations, but not to sink time into detail that won't pay off. Watch for the moment a line of questions stops paying for itself, and **say so in one line**, then let the user decide whether to keep going.
+
+**Signs of a rabbit hole:**
+- The questions have moved from an idea that transfers (callbacks, closures, race conditions, SQL, transactions) to the internals of one tool or mode (e.g. the exact order StrictMode fakes a removal).
+- Several rounds on the same small piece, where the code already works and the user already has the gist.
+- The current step is blocked on understanding something that isn't needed to finish it.
+- The time spent is out of proportion to the piece (e.g. a day on a 4-line fix).
+
+**How to alert:** one line, before answering, in this shape: "⚠️ Rabbit hole check: <what we're deep in>. Worth knowing: <the transferable part, if any>. Safe to skip: <the detail>. Want to keep going or move on?" Then answer normally if they say keep going.
+- Flag it early, not after the fact. The 2026-12-15 example: the step-by-step StrictMode cleanup timing went about a day deeper than needed. The transferable part (ignore late results / race conditions) was clear well before that.
+- Don't nag: alert once per rabbit hole. If the user chooses to keep going, don't raise it again for the same topic.
+- Never use it to discourage a foundational topic the user is learning on purpose (CSC343, the Applied ML plan, callbacks, closures).
+
 ## Rules
 - Never read, open or parse `.env` in any way. If it might be the problem, tell the user what to check.

@@ -32,6 +32,7 @@
 - [4. JavaScript in the browser](#4-javascript-in-the-browser)
   - [Changing the page by hand (the DOM)](#changing-the-page-by-hand-the-dom)
   - [fetch, promises and .then](#fetch-promises-and-then)
+  - [IntersectionObserver: noticing when something is on screen](#intersectionobserver-noticing-when-something-is-on-screen)
   - [Race conditions](#race-conditions)
   - [Using the browser's DevTools](#using-the-browsers-devtools)
 - [5. React](#5-react)
@@ -42,6 +43,7 @@
   - [Side effects and what belongs in a component](#side-effects-and-what-belongs-in-a-component)
   - [useEffect and its second argument](#useeffect-and-its-second-argument)
   - [Cleanup functions](#cleanup-functions)
+  - [useRef: pointing at a real element](#useref-pointing-at-a-real-element)
   - [StrictMode](#strictmode)
   - [Vite's dev server: HMR and Fast Refresh](#vites-dev-server-hmr-and-fast-refresh)
 - [6. Mistakes and lessons: how they're recorded](#6-mistakes-and-lessons-how-theyre-recorded)
@@ -288,7 +290,24 @@
 - Order of events: `console.log("1"); fetch(url).then(() => console.log("3")); console.log("2")` prints 1, 2, 3.
 - **Why the feed chains two `.then`s:** there are two waits. The first callback gets the `response` (the body may still be downloading) and returns `response.json()`, another promise. The second gets the parsed data. Each `.then` receives what the previous callback returned, after waiting for it if it's a promise.
 - Writing the second `.then` **inside** the first callback (`r.json().then(...)`) also works, but nests deeper with each step; chaining stays flat.
+- **`.catch(fn)`** is the failure path: if anything earlier in the chain fails (the backend is down, the network drops, the JSON is broken), the remaining `.then`s are skipped and `fn` runs instead, receiving the error. It's the promise version of `try`/`except`.
+- **`response.ok`**: `fetch` only fails by itself when the network fails. An error answer from the server (404, 500) still arrives as a normal response, so check `response.ok` (true for 200–299) and `throw` an error if it's false; the `throw` jumps to `.catch`.
 - **`Uncaught (in promise)`** means a promise failed and no `.catch` handled it.
+
+### IntersectionObserver: noticing when something is on screen
+[↑ Back to contents](#contents)
+- `IntersectionObserver` is a browser tool that calls a [callback](#callbacks) when an element comes into view or leaves it. You create it with the callback, then tell it which element to watch:
+  ```js
+  const observer = new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting) { /* the element is visible */ }
+  }, { rootMargin: '600px' })
+  observer.observe(element)   // start watching
+  observer.disconnect()       // stop watching
+  ```
+- `isIntersecting` is true when the element is on screen. `rootMargin: '600px'` stretches "the screen" by 600 px, so the element counts as visible a little before it arrives.
+- A new observer reports once straight away, so you learn whether the element is **already** visible.
+- The usual infinite-scroll pattern: an invisible element after the last item (a **sentinel**), and "load more" when it becomes visible.
+- Compared with listening to the `scroll` event, it doesn't fire on every pixel of scrolling, and you don't measure positions yourself.
 
 ### Race conditions
 [↑ Back to contents](#contents)
@@ -339,7 +358,8 @@
 ### Components and JSX
 [↑ Back to contents](#contents)
 - A **component** is a function whose name starts with a capital letter and returns JSX. It's then used like an HTML tag: `function App()` becomes `<App />`.
-- **Props** are a component's inputs, written like HTML attributes: `<PostCard post={p} />` arrives in `PostCard` as an argument.
+- **Props** are a component's inputs, written like HTML attributes: `<PostCard post={p} />` arrives in `PostCard` as an argument. React bundles all of them into one object, so the component is usually written `function PostCard({ post })`: the `{ post }` unpacks that object's `post` key (destructuring, for objects instead of lists).
+- **`key`** on each item of a list, e.g. `<PostCard key={post.id} ... />`, lets React tell the items apart when the list grows, so it adds only the new ones. It must be unique among the items; the database `id` is ideal.
 - `App` is the **top component**: everything on screen is `App` or something it includes. Constants and helper functions that don't depend on state go **outside** it; inside go the state, the effects and the JSX.
 - A helper like `formatDate(d)` isn't a component: it doesn't return JSX and isn't used as a tag.
 - **JSX** is HTML-like tags inside JavaScript, translated into plain JavaScript by Vite. Its rules:
@@ -351,6 +371,7 @@
   - text and numbers: shown
   - other JSX elements, and lists of them (e.g. from `.map`): shown
   - `true`, `false`, `null`, `undefined`: **nothing**, on purpose, so that `{hasMore ? <button>...</button> : null}` can hide things. `null` is the conventional "draw nothing".
+  - **Shorthand:** `{hasMore && <button>...</button>}` does the same as `{hasMore ? <button>...</button> : null}`. `a && b` gives back `b` when `a` is true, and `a` (here `false`, which draws nothing) when it isn't.
   - **a plain object: an error**, `Objects are not valid as a React child`, because React can't know which field to show. Pick a field, e.g. `posts[0].title`.
 - **The first draw happens before the data arrives**, so JSX must work with the starting values. `posts[0].title` crashes with `Cannot read properties of undefined` while `posts` is `[]`. Guard it: `posts.length > 0 ? posts[0].title : null`, and make the check match the index you read.
 - **When a component crashes while drawing, React removes it and the page goes blank.** The console names the line. (An **error boundary** is an optional component that catches such crashes and shows a fallback.)
@@ -400,41 +421,46 @@
 
 ### Cleanup functions
 [↑ Back to contents](#contents)
-- An effect may **return a function**. React keeps it and calls it **later**: just before running that effect again (a watched value changed), or when the component is removed. It's the effect saying "here's how to cancel what I started".
-- **Returning it doesn't run it.** React only calls it when one of those two things happens.
-- **Any other return value is an error.** `useEffect(() => fetch(...))` (no braces) returns a promise, React later tries to call it, and it crashes. Hence braces in effects.
-- To see the order, log both:
-  ```js
-  useEffect(() => {
-    console.log("effect ran for page", page)
-    return () => console.log("cleanup for page", page)
-  }, [page])
-  ```
-- **The "ignore" pattern** makes an out-of-date run ignore its own answer:
-  ```js
-  useEffect(() => {
-    let ignore = false
-    fetch(...).then(r => r.json()).then(data => {
+
+The rough idea: **the effect always runs, but we don't always want to use its answer.** The `ignore` variable decides whether a run's answer gets stored, and the cleanup function is what changes it.
+
+```jsx
+useEffect(() => {
+  let ignore = false
+  fetch(postsUrl(page))
+    .then(response => response.json())
+    .then(data => {
       if (!ignore) { setPosts(old => old.concat(data.posts)) }
     })
-    return () => { ignore = true }
-  }, [page])
-  ```
+  return () => { ignore = true }   // the cleanup
+}, [page])
+```
 
-| Moment | Run 1's `ignore` | Run 2's `ignore` |
-|---|---|---|
-| Run 1 starts, sends fetch A | `false` | (doesn't exist) |
-| React calls **run 1's** cleanup | **`true`** | |
-| Run 2 starts, sends fetch B | `true` | `false` (a new variable) |
-| Answer A arrives, checks run 1's | **skipped** | |
-| Answer B arrives, checks run 2's | | **stored** |
+In React, a **cleanup function** is a function you `return` from an effect to undo, cancel or ignore what that run started. Returning it doesn't run it; React keeps it and calls it in only 2 situations:
+1. the effect is about to **run again** (e.g. `page` changed), or
+2. the component is **removed** from the page (**unmounted**). StrictMode fakes this once in development, then puts the component back, which starts a new run.
 
-- Both requests still go out; only the out-of-date answer is dropped. It works because of [closures](#scope-and-closures): each run's callbacks use that run's own `ignore`.
-- **Why a condition alone can't do it:** each run starts with fresh variables, so nothing inside run 2 says "I'm the duplicate". The information must come from outside the run: either a variable you keep **outside** the component (you maintain it by hand, and it survives Fast Refresh), or React calling the cleanup.
-- **Caveat:** if the effect re-runs before the current answer arrives (e.g. a second click while a page loads), that answer is ignored too. Preventing overlapping requests avoids this.
+So the previous run's cleanup runs when the next run starts. That seems odd (why change the previous run during the current one?), but it's the moment React learns the previous run is **out of date**. The cleanup's message is "your results are no longer wanted".
+
+Independently, the `.then()` callback runs when the answer arrives. Neither waits for the other, so **whichever happens first decides the outcome**. They're linked only by that run's own `ignore`, which both can see because they were created in the same run (a [closure](#scope-and-closures)):
+
+**Answer first → stored.** In run 2, the answer arrives while run 2's `ignore` is still `false`, so the posts are stored. Later, a click starts run 3, and React first calls run 2's cleanup, setting run 2's `ignore = true`. Run 2's answer is already stored, so this changes nothing. Run 3 has its own fresh `ignore = false`.
+
+**Cleanup first → skipped.** On the first load, run 1 sends its fetch. While we wait, StrictMode fakes a removal, so run 1's cleanup runs **before the answer arrives** and sets run 1's `ignore = true`. When run 1's answer arrives, the code inside the `if` is skipped. StrictMode then puts the component back: run 2 starts with its own `ignore = false`, and its answer is stored, so page 1 is stored exactly once. (Clicking Load more twice before an answer arrives would also make the cleanup win, which is why the button gets disabled while loading.)
+
+Also worth knowing: an effect may return **only** a function or nothing. `useEffect(() => fetch(...))` with no braces returns a promise, React later tries to call it, and it crashes. And a plain condition can't replace the cleanup, because each run starts with fresh variables and nothing inside run 2 says "I'm the duplicate". The only alternatives are memory kept **outside** the component (maintained by hand, and it survives Fast Refresh) or React telling you, which is what calling the cleanup does. To watch the order yourself, log "effect ran for page" in the effect and "cleanup for page" in the returned function.
+
 - **Mix-ups:**
   - Checking `ignore` before fetching and setting it afterwards, in the same run → each run gets a fresh `ignore`, so both runs fetch. Check it **in the callback**, and flip it **in the cleanup**.
+  - "On a click, the new run's answer arrives after the cleanup, so it gets skipped" → the cleanup React runs on a click is the **previous** run's, flipping the previous run's `ignore`. The new run gets a fresh `ignore = false`, and its own cleanup isn't called until the next click.
   - "The cleanup flips `ignore` for run 2 too" → run 2's cleanup is stored but not called until something triggers it, by which time its answer has been used.
+
+### useRef: pointing at a real element
+[↑ Back to contents](#contents)
+- Sometimes code needs the actual element on the page, e.g. to hand it to an `IntersectionObserver`. In vanilla JavaScript you'd use `document.getElementById`; in React you use a **ref**.
+- `const sentinelRef = useRef(null)` makes an object with one property, `.current`, starting as `null`. Writing `<div ref={sentinelRef} />` tells React: when you put this div on the page, store it in `sentinelRef.current`. When the div is removed, React sets it back to `null`.
+- Read it inside an effect, which runs after drawing, so the element exists by then. If `.current` is `null`, the element isn't on the page.
+- Changing a ref doesn't cause a redraw, unlike state.
 
 ### StrictMode
 [↑ Back to contents](#contents)
@@ -969,6 +995,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **Decorator:** a line starting with `@` above a function, which registers or wraps that function. `@app.get("/posts")` tells FastAPI to run the function when `/posts` is visited.
 - **Deep vs shallow copy:** a shallow copy (`d.copy()`) makes a new outer dict or list, but shares the objects inside it with the original, so changing an inner list changes both. A deep copy (`copy.deepcopy(d)`) copies everything inside too, so the two are fully separate.
 - **Destructuring (JavaScript):** unpacking values into separate variables, e.g. `const [a, b] = list`. Like Python's `a, b = some_tuple`.
+- **DOMParser:** the browser's built-in HTML reader. It turns an HTML string into elements in memory without running anything in it.
 - **Dynamic programming:** a technique for finding the best answer (or counting all answers) by solving smaller versions of a problem first and storing their results so they're never recomputed. Overkill for the reshuffle, which only needs any valid order.
 - **Edge case:** an input at the extremes, where code most often breaks: empty, zero, exactly on a limit, one past it, a tie, or a single item.
 - **Embedding:** a list of numbers that represents the meaning of a piece of text, so texts with similar meanings have similar numbers.
@@ -1000,6 +1027,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **Imperative vs declarative:** imperative code says each step to change the page (find this element, change its text). Declarative code describes what the page should look like for the current data, and a library like React works out the steps.
 - **Index:** a sorted lookup the database keeps so it can find rows quickly, like the index at the back of a textbook. It's a separate object from the table, created with `CREATE INDEX`. `UNIQUE` and `PRIMARY KEY` create one automatically. Every insert has to update every index, so each one slows writes down a little. Not the same as a Python list index, which is just a position number.
 - **`innerHTML`:** the HTML inside an element, as text. Setting it to `""` empties the element.
+- **IntersectionObserver:** a browser tool that calls a function when a watched element comes into view or leaves it. Used for infinite scroll.
 - **IPv6:** a newer kind of internet address. Many home and university networks still only support the older IPv4.
 - **JSON:** a simple text format for data, readable by both Python and JavaScript.
 - **JSX:** HTML-like tags written inside JavaScript, with `{ }` to insert values.
@@ -1009,7 +1037,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **LTS (long-term support):** a version of a tool that gets bug and security fixes for a long time. The safe default choice.
 - **`.map` (JavaScript):** builds a new array by running a function on each item, e.g. turning a list of posts into a list of `<PostCard>` tags.
 - **Middleware:** code that runs on every request and response, around the endpoint functions. FastAPI's `CORSMiddleware` adds the CORS header to every answer.
-- **Mount (React):** when a component is placed on the page for the first time.
+- **Mount (React):** when a component is placed on the page for the first time. Its opposite, **unmount**, is when React takes a component off the page because the component above it no longer includes it in its JSX (e.g. a ternary switching to `null`). React runs the component's cleanups then. Closing the browser tab just stops everything; no cleanups run.
 - **Named placeholder:** a placeholder like `%(title)s`. psycopg fills it by looking up the key `"title"` in the dict you pass. Compare `%s`, which is filled by position from a tuple or list. A missing key raises `KeyError`.
 - **Natural key:** an identifier taken from the data itself, such as a `url`. Compare surrogate key.
 - **Next.js:** a framework built on React that adds its own server, so it acts as both frontend and backend.
@@ -1041,6 +1069,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **Race condition:** a bug where the result depends on which of two overlapping tasks finishes first. Examples: two runs both checking "does this url exist?" before either inserts; two page requests answering in the wrong order.
 - **React:** a JavaScript library for building web pages out of reusable components.
 - **Redirect:** a website's response saying "this has moved, go here instead."
+- **Ref (React):** an object made by `useRef`, whose `.current` holds something that should survive redraws without causing one, most often a real element from the page.
 - **Relative vs absolute path:** `venv` is relative (it means "`venv` inside the current folder"). `C:\Users\khush\...\build#1\venv` is absolute (it means one exact place). Code comparing paths often treats the two as different even when they point to the same folder.
 - **Row factory (psycopg):** the function psycopg uses to build each row it returns. The default gives tuples; `dict_row` gives dicts keyed by column name.
 - **`rowcount`:** an attribute on a cursor that holds the number of rows the last `execute()` affected. For an INSERT with `ON CONFLICT DO NOTHING`, it's 1 if the row went in and 0 if it was skipped. It's `-1` when nothing applies.
@@ -1049,6 +1078,7 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **Savepoint:** a marker inside a transaction that lets you undo back to that point without undoing the whole transaction. In psycopg 3 you create one by nesting `with conn.transaction():` inside another. In plain SQL it's `SAVEPOINT name` / `ROLLBACK TO SAVEPOINT name` / `RELEASE SAVEPOINT name`.
 - **Schema:** the definition of a database's tables, columns, types and rules.
 - **Scope:** where a variable exists. A variable or parameter made inside a function is **local**: it exists only inside that function (in fact, only during that one call), and is separate from any variable with the same name elsewhere.
+- **Sentinel:** an invisible element placed after the last item of a list, whose appearance on screen signals "load more".
 - **Side effect:** anything a function does besides working out its return value, e.g. sending a request or changing something outside itself.
 - **SQL injection:** an attack where data (such as an article title) is pasted into SQL text and gets run as SQL. Prevented by passing values separately with `%s` placeholders.
 - **SQLSTATE:** the 5-character code Postgres attaches to every error. The first two characters give the family: `23` is integrity constraint violations, `22` is data exceptions. psycopg turns each family into a Python error class.
@@ -1068,3 +1098,4 @@ The `try` must sit **outside** the inner `with`. The error has to leave the inne
 - **Virtual environment (venv):** a project's own private copy of Python and its packages, so different projects don't interfere. It's tied to the folder it was created in.
 - **Vite:** a tool that creates a React project and runs a dev server that reloads on save.
 - **WebSocket:** a connection between browser and server that stays open, so either side can send messages at any time. Vite uses one to push code changes into the page.
+- **XSS (cross-site scripting):** an attack where text from somewhere else is inserted into a page as HTML and runs as code. Avoided by never inserting outside HTML as HTML.

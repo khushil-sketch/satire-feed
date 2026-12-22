@@ -74,6 +74,7 @@
   - [`App.jsx` — foundation (2026-12-09 to 12-10)](#appjsx--foundation-2026-12-09-to-12-10)
   - [`App.jsx` — tree 1: getting page 1 into `posts` (2026-12-10 to 12-12)](#appjsx--tree-1-getting-page-1-into-posts-2026-12-10-to-12-12)
   - [`App.jsx` — tree 2: the Load more button (2026-12-12 to 12-15)](#appjsx--tree-2-the-load-more-button-2026-12-12-to-12-15)
+  - [`App.jsx` — `PostCard`, styling and infinite scroll (2026-12-16)](#appjsx--postcard-styling-and-infinite-scroll-2026-12-16)
 - [10. Project history](#10-project-history)
 - [11. Future ideas](#11-future-ideas)
 - [12. Timeline estimate](#12-timeline-estimate)
@@ -1122,6 +1123,7 @@ These are the points that took a chat explanation to make sense. They're written
   - **How it works:** (1) foundation hints for the setup code, with why each piece exists; (2) for the logic, a tree of the main ways the code could be written; (3) the user follows a path, runs it, reports what they saw, and Claude explains why the page behaved that way.
   - **Which paths go in:** the ones that teach the most; dead ends that only waste time are left out.
   - **Is it useful?** Yes. It's close to the research idea of **productive failure**: trying and failing before being shown the solution tends to give deeper understanding. It works when failures are fast and visible (a React save updates the page in a second), and badly when they're slow or silent. It costs more time, so it's for core logic, not boilerplate.
+- **Rabbit-hole alerts (decided 2026-12-15).** After the cleanup-function deep dive, the user asked whether the time had been wasted. The answer: callbacks, closures and "ignore late results" (race conditions) are foundational and transfer to Python, ML frameworks and concurrent transactions; the step-by-step StrictMode timing was React trivia, about a day deeper than needed. The user asked to be warned in future. The rule, in `CLAUDE.md`: one line saying what's worth knowing and what's safe to skip, raised once per topic, never against topics learned on purpose.
 - **Lesson about the method (2026-12-15):** the cleanup function had only been mentioned in passing before a branch asked the user to write one. The user called this out, fairly. A new idea gets a short, proper introduction before a tree branch depends on it.
 
 ### Frontend — the feed's logic, from vanilla JS to React (2026-12-08 to 12-09)
@@ -1279,7 +1281,33 @@ These are the points that took a chat explanation to make sense. They're written
 
 - **Overlapping requests matter for this project:** `old => ...` keeps every page but not their order, and the feed order comes from `feed_position`, which `reshuffle.py` arranged deliberately. See LEARNING: [Race conditions](LEARNING.md#race-conditions).
 - **5c finished by Claude, at the user's request (2026-12-15).** The user asked whether this was worth the time. Answer: the duplicate only happens in development, and once requests can't overlap (6b), the cleanup protects against little in this app; the concept is worth recognising, not mastering. Claude added `return () => { ignore = true }` and removed an `ignore = true` and `else` that did nothing.
-- **Still to do in tree 2:** Question 4 (hide the button at the end; `has_more` is already stored) and Question 6b (disable the button while loading).
+- **Tree 2 finished (2026-12-15):** Q4 with a ternary around the button (`hasMore ? <button>...</button> : null`), and Q6b with `loading` switched on at the start of the effect and off inside `if (!ignore)`, next to the other setters. The user built these from an explanation of the reference code rather than by trying every branch.
+- **Q4 and Q6b explained from the reference code, at the user's request (2026-12-15).** The user read `ai_gen_app.jsx` and asked how `loading` is updated.
+  - `setLoading(true)` sits at the **start of the effect**, not in `onClick`, so the very first load counts as loading too.
+  - `setLoading(false)` sits **inside the ignore check**, next to the other setters. If it were outside, StrictMode's ignored run 1 answer could switch loading off while run 2's request is still in flight.
+  - `if (ignore) return` at the top of the callback is the same check as wrapping the setters in `if (!ignore) { ... }`, written as an early exit.
+  - The button is drawn only when `hasMore` is true (`hasMore && ...`), is `disabled={loading}`, and its label shows "Loading…" while a page is on its way.
+- **Introduced before the last two branches (2026-12-15), following the "introduce first" rule:** a ternary can return JSX elements, not just text; the HTML `disabled` attribute, written in JSX as `disabled={true/false}`; and a `loading` state's life cycle (true when a request starts, false when its answer is stored). Question 6b was split into where `loading` is switched on (in `onClick`, or at the start of the effect) and where it's switched off (inside `if (!ignore)`, or outside it).
+
+### `App.jsx` — `PostCard`, styling and infinite scroll (2026-12-16)
+[↑ Back to contents](#contents)
+- **The user asked Claude to build everything left** (error handling, the cards, styling and infinite scroll) and then explain the logic. This settles the open question of who writes infinite scroll: Claude, so the user could reach the milestone without another deep dive.
+- **Decision: infinite scroll replaces the Load more button, using a sentinel and an `IntersectionObserver`** (how those work: LEARNING [IntersectionObserver](LEARNING.md#intersectionobserver-noticing-when-something-is-on-screen) and [useRef](LEARNING.md#useref-pointing-at-a-real-element)).
+  - The idea: put an invisible marker (the **sentinel**) after the last card, ask the browser to say when it comes near the screen, and treat that like a click on Load more. Everything the user built for the button (the `page` state, the fetch effect watching `[page]`, adding with `old => old.concat(...)`, the `ignore` cleanup) is reused unchanged; only the **trigger** is new.
+  - **Rejected: listening to the `scroll` event** and measuring how far down the page the visitor is. It fires dozens of times per second and needs the maths done by hand. The observer is built for exactly this question and only reports changes.
+  - **The sentinel is drawn only when `hasMore && !loading && !error`.** That one condition replaces the button's `disabled={loading}` and the `hasMore` check: no sentinel, nothing to see, no request. It also prevents the race condition from tree 2, since a new page can't be asked for while one is loading.
+  - **The observer effect watches `[hasMore, loading, error]`.** Each time a page finishes loading, the sentinel reappears, the effect re-runs and starts a fresh observer on it. A new observer reports straight away whether the sentinel is already visible, so if 20 posts don't fill a tall screen, the next page loads by itself.
+  - **`rootMargin: '600px'`** makes the sentinel count as visible 600 px before it's actually on screen, so the next page is usually ready before the visitor reaches the bottom.
+  - **`loading` moved.** It now starts as `true`, because page 1 loads from the first draw, and the observer sets it when it asks for the next page, together with `setPage`. Before, it was switched on at the start of the fetch effect, which the linter flags: setting state inside an effect causes an extra redraw, and it's cleaner to set it in the event that causes the change. Starting it as `true` matters for the sentinel too: if it started `false`, the sentinel would be drawn on the empty first page, be visible at once, and ask for page 2 before page 1 had arrived.
+- **Decision: RSS bodies are converted from HTML to plain text in the browser.**
+  - Found while building: the `body` column holds the feeds' raw HTML, e.g. `<p class="wp-block-paragraph">…</p>`, `<img …>` and `&#x2019;` for an apostrophe.
+  - **Rejected: inserting it as HTML** (React's `dangerouslySetInnerHTML`). The HTML comes from other websites, so a feed could include a script that runs on our page, an attack called **XSS** (cross-site scripting). Images and odd site styling would also break the card layout.
+  - **Chosen: `DOMParser`**, the browser's own HTML reader. It builds the elements in memory without running anything, and `textContent` keeps only the words. Then CSS shows the first 4 lines.
+  - **Better later:** clean the text once, in the pipeline's normalize step, so it's stored as plain text and the first image can be kept for image cards. Added to REFERENCE's TODO. Cheap now in the browser; worth moving before going public.
+- **Decision: what a card shows.** A "Satire" label on every card (the content policy says everything is labelled), the source's readable name, and the date. Text cards: title, the first 4 lines and "Read the full article". Video cards: the YouTube player, the title and "Watch on YouTube". Video descriptions aren't shown, because they're mostly hashtags (`#dogshorts #aishorts …`).
+- **Error handling.** `.catch` shows "Could not load posts. Is the backend running?". The chain also checks `response.ok` first, because `fetch` only fails by itself when the network fails; a 500 from the backend counts as a successful fetch, and would otherwise crash later on unreadable JSON. A failed page isn't retried automatically, because the sentinel stays hidden while there's an error.
+- **Styling:** one column 470 px wide (Instagram's width), white cards with a thin border on a light grey background, and a dark version for dark-mode systems. Videos keep a 16:9 shape with CSS `aspect-ratio`. The iframes use `loading="lazy"`, so 30 YouTube players aren't all loaded at once.
+- **Checked:** `npm run build` and `npm run lint` both pass. Not yet checked in a browser at the time of writing.
 
 ## 10. Project history
 [↑ Back to contents](#contents)
@@ -1296,6 +1324,7 @@ These are the points that took a chat explanation to make sense. They're written
 - **2026-11-27 to 12-05:** designed, wrote and tested the reshuffle algorithm, and wrote `feed_position` for every post.
 - **2026-12-07:** built the FastAPI backend. Moved the project out of OneDrive and renamed `build#1` to `build1`. Created the React project.
 - **2026-12-08 to 12-15:** learned React through the vanilla JS version and the "tree of paths" method. Load more working on 2026-12-13.
+- **2026-12-16:** first milestone reached: the infinite-scroll feed works on the user's computer (Claude wrote the cards, styling and scroll detection).
 - **2026-12-15:** consolidated the docs. General programming explanations were gathered in one place, then merged with LESSONS.md into LEARNING.md.
 
 ## 11. Future ideas
